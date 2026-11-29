@@ -14,6 +14,19 @@
   const LIMIT = { road: 15, settlement: 5, city: 4 };
   const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
   const DEV_DE = { knight: 'Ritter', road: 'Strassenbau', yop: 'Erfindung', mono: 'Monopol', vp: 'Siegpunkt' };
+  /* ---------- Ereigniskarten (gelten jeweils eine Runde) ---------- */
+  const EVENTS = {
+    harvest: { t: 'Gute Ernte', d: 'Ackerland liefert in dieser Runde doppelt so viel Getreide.' },
+    storm: { t: 'Sturm', d: 'Alle Häfen sind geschlossen – mit der Bank wird diese Runde nur 4:1 getauscht.' },
+    market: { t: 'Markttag', d: 'Alle tauschen diese Runde mit der Bank 3:1 (2:1-Häfen bleiben 2:1).' },
+    wolves: { t: 'Wolfsrudel', d: 'Die Schafe verstecken sich: Weideland liefert diese Runde keine Wolle.' },
+    craft: { t: 'Fleissige Handwerker', d: 'Strassen kosten diese Runde nur 1 Holz (kein Lehm).' },
+    landslide: { t: 'Erdrutsch', d: 'Das Gebirge liefert diese Runde kein Erz, dafür liefert Hügelland doppelt Lehm.' },
+    mercy: { t: 'Gnädiger Räuber', d: 'Der Räuber stiehlt diese Runde nichts – versetzt wird er trotzdem, und bei einer 7 wird weiterhin abgeworfen.' },
+    neighbor: { t: 'Grosszügiger Nachbar', d: 'Wer am wenigsten Siegpunkte hat, erhält sofort 1 Rohstoff – den, von dem er am wenigsten besitzt.' },
+    tax: { t: 'Steuereintreiber', d: 'Wer mehr als 7 Karten hat, gibt sofort 1 zufällige Karte an die Bank ab.' },
+    festival: { t: 'Volksfest', d: 'Alle feiern: Jeder erhält sofort 1 Rohstoff von einem Feld, an dem er baut.' }
+  };
 
   /* ---------- Zufall ---------- */
   function mulberry(a) {
@@ -208,12 +221,22 @@
   const other = (e, v) => (GEO.E[e].a === v ? GEO.E[e].b : GEO.E[e].a);
 
   function log(s, msg) { s.log.push({ n: ++s.logN, m: msg, t: s._now || 0 }); if (s.log.length > 120) s.log.shift(); }
-  function event(s, ev) { ev.id = ++s.evN; s.ev = ev; s.evs.push(ev); if (s.evs.length > 12) s.evs.shift(); }
+  function event(s, ev) { ev.id = ++s.evN; s.ev = ev; s.evs.push(ev); if (s.evs.length > 12) s.evs.shift(); chron(s, ev); }
+  // Kompakte Chronik für den Rückblick: [Zug, Spieler, Art, Wert]
+  function chron(s, ev) {
+    const c = s.chron || (s.chron = []), t = s.turnNo;
+    if (ev.k === 'build') c.push([t, ev.p, ev.what === 'road' ? 'r' : ev.what === 'city' ? 'c' : 's', ev.what === 'road' ? ev.e : ev.v]);
+    else if (ev.k === 'dice' && !ev.order) c.push([t, ev.p, 'd', ev.d[0] + ev.d[1]]);
+    else if (ev.k === 'robber') c.push([t, ev.p, 'R', ev.h]);
+    else if (ev.k === 'evcard') c.push([t, -1, 'e', ev.card]);
+    else if (ev.k === 'special') c.push([t, ev.p, ev.what === 'army' ? 'A' : 'L', 0]);
+    else if (ev.k === 'win') c.push([t, ev.p, 'W', 0]);
+  }
 
   /* ---------- Spiel anlegen ---------- */
   // players: [{id,name,color,bot}] in Sitzreihenfolge; opts siehe defaultOpts
   function defaultOpts() {
-    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false, mode: 'island', size: 'normal', extraBuild: true };
+    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false, mode: 'island', size: 'normal', extraBuild: true, events: 0 };
   }
   function createGame(players, opts, seed) {
     opts = Object.assign(defaultOpts(), opts || {});
@@ -445,7 +468,7 @@
       s.setup.i++; s.setup.stage = 'settle'; s.setup.lastV = null;
       if (s.setup.i >= s.setup.seq.length) {
         s.phase = 'turn'; s.turnNo = 1; s.cur = s.turnOrder[0];
-        s.turn = newTurn(); s.stats.start = now; pushVpHist(s);
+        s.turn = newTurn(); s.stats.start = now; pushVpHist(s); drawEvent(s);
         updateLongest(s);
         log(s, 'Die Gründung ist abgeschlossen. {p' + s.cur + '} beginnt!');
         event(s, { k: 'turn', p: s.cur });
@@ -488,7 +511,8 @@
       event(s, { k: 'robber', h: a.h, p });
       const vict = stealTargets(s, p, a.h);
       log(s, '{p' + p + '} versetzt den Räuber.');
-      if (vict.length === 0) s.turn.mode = 'main';
+      if (vict.length && evOn(s, 'mercy')) log(s, 'Der gnädige Räuber stiehlt diese Runde nichts.');
+      if (vict.length === 0 || evOn(s, 'mercy')) s.turn.mode = 'main';
       else { s.turn.mode = 'steal'; s.turn.victims = vict; } // Opfer (auch nur eines) zieht man selbst verdeckt
     },
     steal(s, p, a) {
@@ -501,7 +525,7 @@
       if (!free) { needBuild(s); needRolled(s); }
       if (countPieces(s, p, 'road') >= LIMIT.road) err('Keine Strassen mehr im Vorrat.');
       if (!canRoadAt(s, p, a.e)) err('Hier kann keine Strasse gebaut werden.');
-      if (!free) { if (!canPay(s.players[p].res, COST.road)) err('Nicht genug Rohstoffe.'); pay(s, p, COST.road); }
+      if (!free) { const c = costOf(s, 'road'); if (!canPay(s.players[p].res, c)) err('Nicht genug Rohstoffe.'); pay(s, p, c); }
       s.roads[a.e] = p; s.stats.builds[p]++;
       event(s, { k: 'build', what: 'road', e: a.e, p });
       log(s, '{p' + p + '} baut eine Strasse' + (free ? ' (gratis).' : '.'));
@@ -653,7 +677,45 @@
     const ni = (i + 1) % s.turnOrder.length;
     if (ni === 0) pushVpHist(s);
     s.cur = s.turnOrder[ni]; s.turnNo++; s.turn = newTurn();
+    if (ni === 0) drawEvent(s);
     event(s, { k: 'turn', p: s.cur });
+  }
+  function evOn(s, id) { return !!(s.event && s.event.id === id); }
+  function drawEvent(s) {
+    s.event = null;
+    const lv = +s.opts.events || 0; if (!lv) return;
+    s.round = (s.round || 0) + 1;
+    if (lv === 1 && rnd(s) >= 1 / 3) return;
+    if (!s.evDeck || !s.evDeck.length) s.evDeck = shuffle(Object.keys(EVENTS), () => rnd(s));
+    const id = s.evDeck.pop();
+    s.event = { id, turn: s.turnNo };
+    log(s, '📜 Ereignis: ' + EVENTS[id].t + ' – ' + EVENTS[id].d);
+    const gains = {};
+    const give = (p, r) => { if (r && s.bank[r] > 0) { s.bank[r]--; s.players[p].res[r]++; (gains[p] = gains[p] || zero())[r]++; } };
+    if (id === 'neighbor') {
+      const vps = s.players.map((_, i) => vpOf(s, i, false)), min = Math.min(...vps);
+      s.players.forEach((pl, i) => { if (vps[i] !== min) return; const r = RES.slice().sort((a, b) => (pl.res[a] - pl.res[b]) || (s.bank[b] - s.bank[a]))[0]; give(i, r); });
+    }
+    if (id === 'festival') {
+      s.players.forEach((pl, i) => {
+        const opts = []; for (const v in s.bld) if (s.bld[v].p === i) GEO.V[v].hexes.forEach(h => { const r = TERRAIN_RES[s.board.terrain[h]]; if (r) opts.push(r); });
+        if (opts.length) give(i, opts[Math.floor(rnd(s) * opts.length)]);
+      });
+    }
+    if (id === 'tax') {
+      s.players.forEach((pl, i) => {
+        if (total(pl.res) <= 7) return;
+        const pool = []; RES.forEach(r => { for (let k = 0; k < pl.res[r]; k++) pool.push(r); });
+        const r = pool[Math.floor(rnd(s) * pool.length)]; pl.res[r]--; s.bank[r]++;
+        log(s, '{p' + i + '} gibt 1× {r:' + r + '} an den Steuereintreiber.');
+      });
+    }
+    for (const p in gains) log(s, '{p' + p + '} erhält ' + fmtRes(gains[p]) + '.');
+    event(s, { k: 'evcard', card: id, gains });
+  }
+  function costOf(s, kind) {
+    if (kind === 'road' && evOn(s, 'craft')) return { wood: 1 };
+    return COST[kind];
   }
   function needRolled(s) { if (!s.turn.rolled) err('Zuerst würfeln.'); }
   function newTurn() { return { rolled: false, dice: null, devPlayed: false, mode: 'main' }; }
@@ -672,10 +734,12 @@
     GEO.land.forEach(h => {
       if (s.board.num[h] !== sum || s.board.robber === h) return;
       hexes.push(h);
-      const r = TERRAIN_RES[s.board.terrain[h]];
+      const r = TERRAIN_RES[s.board.terrain[h]], tr = s.board.terrain[h];
+      const mult = ((tr === 'fields' && evOn(s, 'harvest')) || (tr === 'hills' && evOn(s, 'landslide'))) ? 2 : ((tr === 'pasture' && evOn(s, 'wolves')) || (tr === 'mountains' && evOn(s, 'landslide'))) ? 0 : 1;
+      if (!mult) return;
       for (const v of GEO.H[h].v) {
         const b = s.bld[v]; if (!b || b.p === 'N') continue;
-        want[r] = want[r] || {}; want[r][b.p] = (want[r][b.p] || 0) + (b.city ? 2 : 1);
+        want[r] = want[r] || {}; want[r][b.p] = (want[r][b.p] || 0) + (b.city ? 2 : 1) * mult;
       }
     });
     const gains = {};
@@ -693,6 +757,7 @@
     }
     function give(p, r, n) {
       p = +p; s.bank[r] -= n; s.players[p].res[r] += n; s.stats.got[p] += n;
+      const gr = s.stats.gotRes || (s.stats.gotRes = s.players.map(() => zero())); gr[p][r] += n;
       (gains[p] = gains[p] || zero())[r] += n;
     }
     for (const p in gains) log(s, '{p' + p + '} erhält ' + fmtRes(gains[p]) + '.');
@@ -733,9 +798,10 @@
     return set;
   }
   function bankRatio(s, p, r) {
+    if (evOn(s, 'storm')) return 4;
     const hs = harborsOf(s, p);
     if (hs.has(r)) return 2;
-    if (hs.has('any')) return 3;
+    if (hs.has('any') || evOn(s, 'market')) return 3;
     return 4;
   }
   function effectiveRatio(s, p, r) {
@@ -767,7 +833,7 @@
     RES, RES_DE, DEV_DE, COST, LIMIT, PIPS, TERRAIN_RES, GEO,
     LAYOUTS, useLayout, createGame, apply, actor, vpOf, total, canPay, legalSettlements, legalRoads, legalCities,
     robberTargets, stealTargets, bankRatio, effectiveRatio, harborsOf, longestFor, countPieces,
-    vertexScore, topStartSpots, defaultOpts, extraBuild, genBoard, zero, clone, rnd, isProtected
+    vertexScore, topStartSpots, defaultOpts, extraBuild, EVENTS, costOf, evOn, genBoard, zero, clone, rnd, isProtected
   });
   function root_export(obj) {
     if (typeof module !== 'undefined' && module.exports) module.exports = obj; else root.G = obj;

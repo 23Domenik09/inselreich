@@ -1,0 +1,2 @@
+
+window.EVENT_IMG = {};

@@ -545,6 +545,45 @@ input,select{background:rgba(10,6,3,.55);border:1px solid #7a5428;box-shadow:ins
 @media(max-width:700px){
   .plist.n5,.plist.n6{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}
 }
+/* ===== Ereigniskarten ===== */
+.evbadge{display:inline-flex;align-items:center;gap:6px;margin-left:8px;padding:3px 10px 3px 4px;border-radius:99px;border:1px solid rgba(255,217,138,.6);background:rgba(110,75,28,.85);color:#ffe6a0;font-weight:800;font-size:13px;cursor:pointer;pointer-events:auto;white-space:nowrap;max-width:46vw}
+.evbadge span{overflow:hidden;text-overflow:ellipsis}
+.evb-ic{width:22px;height:22px;border-radius:50%;object-fit:cover;flex:none}
+.evfall{display:grid;place-items:center}.evfall svg{width:70%;height:70%}
+.evover{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px;background:rgba(10,6,3,.55);backdrop-filter:blur(2px);animation:evFade .3s ease}
+@keyframes evFade{from{opacity:0}}
+.evflip{perspective:1200px}
+.evcard{width:min(340px,calc(100vw - 32px));display:grid;justify-items:center;gap:8px;padding:18px 18px 16px;border-radius:16px;text-align:center;color:#2a1606;background:linear-gradient(180deg,#f6e7c3,#e2c892);border:3px solid #8a6230;box-shadow:inset 0 0 0 2px #fff3c4,0 24px 60px rgba(0,0,0,.6);animation:evFlip .7s cubic-bezier(.2,1.1,.3,1) both}
+@keyframes evFlip{from{transform:rotateY(-180deg) scale(.6);opacity:0}60%{opacity:1}to{transform:none}}
+.evkick{font-family:var(--fT);font-size:13px;letter-spacing:.06em;color:#7a4a17;font-weight:800}
+.evimg{width:min(220px,62vw);aspect-ratio:1;object-fit:cover;border-radius:12px;border:3px solid #8a6230;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.evimg.evfall{background:#5c3b22;color:#ffe6a0}
+.evcard h3{margin:4px 0 0;font-family:var(--fT);font-size:24px;color:#4a2a0c}
+.evcard p{margin:0;font-size:15.5px;line-height:1.4;color:#3a2410}
+.evcard .evnote{font-size:13px;color:#7a5a30}
+.evgain{font-weight:700}
+@media(prefers-reduced-motion:reduce){.evcard{animation:none}}
+/* ===== Rückblick ===== */
+body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replaying .prompt,body.replaying .dock{visibility:hidden}
+.replay{position:fixed;inset:0;z-index:65;pointer-events:none;display:grid;grid-template-rows:auto 1fr auto}
+.replay>*{pointer-events:auto}
+.rp-top{display:flex;align-items:center;gap:10px;margin:8px auto 0;width:min(760px,calc(100% - 16px));padding:8px 8px 8px 14px;border-radius:14px;background:rgba(20,12,6,.88);border:1px solid rgba(201,154,85,.5);box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.rp-title{font-family:var(--fT);color:var(--gold2);font-weight:800;font-size:16px;flex:none}
+.rp-cap{flex:1;min-width:0;font-size:15px;color:#f6ecd9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rp-turn{display:inline-block;padding:1px 8px;border-radius:99px;background:#6e4b1c;color:#ffe6a0;font-size:12px;font-weight:800;margin-right:4px}
+.rp-bot{grid-row:3;margin:0 auto calc(env(safe-area-inset-bottom) + 10px);width:min(760px,calc(100% - 16px));padding:10px;border-radius:14px;background:rgba(20,12,6,.9);border:1px solid rgba(201,154,85,.5);display:grid;gap:8px}
+.rp-chart{width:100%;height:70px;background:rgba(0,0,0,.25);border-radius:8px}
+.rp-ctl{display:flex;align-items:center;gap:8px}
+.rp-ctl input{flex:1;min-width:0;accent-color:#e9b44c;min-height:36px;padding:0;background:none;border:0;box-shadow:none}
+.rp-play{background:linear-gradient(180deg,#ffe6a0,#d99a32)!important;color:#2a1606!important}
+.rp-end{grid-row:2;align-self:center;justify-self:center;width:min(560px,calc(100% - 24px));max-height:calc(100% - 20px);overflow:auto;padding:18px;border-radius:16px;background:linear-gradient(180deg,rgba(62,38,22,.97),rgba(34,21,12,.98));border:2px solid #8a6230;box-shadow:0 20px 50px rgba(0,0,0,.6)}
+.rp-end.hidden{display:none}
+.rp-end h2{margin:0 0 8px;font-family:var(--fT);color:var(--gold2)}
+.awards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+.award{display:grid;gap:2px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.28);border:1px solid rgba(201,154,85,.35)}
+.award b{font-family:var(--fT);color:#ffd98a;font-size:14px}
+.award small{color:#d9c39a;font-size:12px}
+@media(max-width:600px){.rp-cap{white-space:normal;font-size:14px}.rp-top{align-items:flex-start}}
 /* ===== Intro-Trailer ===== */
 .trailer{position:fixed;inset:0;z-index:200;background:#03060f;overflow:hidden;color:#f6ecd9;transition:opacity .6s}
 .trailer.out{opacity:0}

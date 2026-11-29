@@ -25,8 +25,8 @@
     const settles = G.legalSettlements(s, p, false);
     if (settles.length && G.countPieces(s, p, 'settlement') < 5) g.push({ kind: 'settlement', cost: COST.settlement, w: 9 });
     if (s.devDeck.length) g.push({ kind: 'dev', cost: COST.dev, w: settles.length ? 4 : 6 });
-    if (!settles.length && G.countPieces(s, p, 'road') < 15 && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: COST.road, w: 7 });
-    else if (G.countPieces(s, p, 'road') < 15 && s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: COST.road, w: 3 });
+    if (!settles.length && G.countPieces(s, p, 'road') < 15 && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 7 });
+    else if (G.countPieces(s, p, 'road') < 15 && s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 3 });
     return g.sort((a, b) => b.w - a.w);
   }
 

@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '4.1.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '4.2.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -244,6 +244,7 @@ async function copyText(t, okMsg) {
 const OPTS = [
   { g: 'Spielablauf', k: 'vp', t: 'Siegpunkte', d: 'Punkte zum Sieg (Standard 10)', ic: 'o_trophy', step: [5, 15] },
   { g: 'Spielablauf', k: 'extraBuild', t: 'Extra-Bauphase', d: 'Nur bei 5–6 Spielern: Nach jedem Zug dürfen alle anderen kurz bauen', ic: 'b_house' },
+  { g: 'Spielablauf', k: 'events', t: 'Ereigniskarten', d: 'Zu Beginn jeder Runde kann ein Ereignis eintreten – mit Erklärung im Spiel', ic: 'o_cards', vals: [0, 1, 2], labels: ['aus', 'selten', 'normal'] },
   { g: 'Spielablauf', k: 'timer', t: 'Zug-Timer', d: 'Zeit pro Zug, danach endet er automatisch', ic: 'o_mount', vals: [0, 60, 90, 120], svg: 'hourglass' },
   { g: 'Fairness', k: 'fairBoard', t: 'Fairer Spielplan', d: 'Keine gleichen Zahlen nebeneinander, 6 und 8 nie benachbart', ic: 'o_mount' },
   { g: 'Fairness', k: 'fairDice', t: 'Faire Würfel', d: 'Würfe aus gemischtem Stapel aller 36 Kombinationen', ic: 'o_dice' },
@@ -276,7 +277,7 @@ function optsHTML(o, editable, noChoices) {
   return (noChoices ? '' : choiceHTML(o, editable)) + groups.map(g => `<div class="ogroup"><h4 class="caps">${g}</h4><div class="opts">${OPTS.filter(x => x.g === g).map(x => {
     let ctl;
     if (x.step) ctl = `<div class="stepper"><button data-optstep="${x.k}" data-d="-1" ${editable ? '' : 'disabled'} aria-label="weniger">−</button><b>${o[x.k]}</b><button data-optstep="${x.k}" data-d="1" ${editable ? '' : 'disabled'} aria-label="mehr">+</button></div>`;
-    else if (x.vals) ctl = `<select data-opt="${x.k}" ${editable ? '' : 'disabled'} aria-label="${x.t}">${x.vals.map(v => `<option value="${v}" ${o[x.k] === v ? 'selected' : ''}>${!v ? 'aus' : v + ' s'}</option>`).join('')}</select>`;
+    else if (x.vals) ctl = `<select data-opt="${x.k}" ${editable ? '' : 'disabled'} aria-label="${x.t}">${x.vals.map((v, vi) => `<option value="${v}" ${o[x.k] === v ? 'selected' : ''}>${x.labels ? x.labels[vi] : (!v ? 'aus' : v + ' s')}</option>`).join('')}</select>`;
     else ctl = `<button class="switch ${o[x.k] ? 'on' : ''}" data-opt="${x.k}" ${editable ? '' : 'disabled'} role="switch" aria-checked="${!!o[x.k]}" aria-label="${x.t}"></button>`;
     return `<div class="opt">${optIcon(x)}<span class="otx"><b>${x.t}</b><small>${x.d}</small></span>${ctl}</div>`;
   }).join('')}</div></div>`).join('');
@@ -724,7 +725,8 @@ function renderPrompt() {
   let timer = '';
   if (s.opts.timer && s.deadline && s.phase === 'turn') { const left = Math.max(0, Math.ceil((s.deadline - Date.now()) / 1000)); timer = `<span class="timer ${left <= 10 ? 'low' : ''}">${left}s</span>`; }
   const dot = a !== null && a !== undefined && s.phase !== 'end' ? `<span class="dot" style="background:${pcolor(a)}"></span>` : '';
-  $('#prompt').innerHTML = `${dot}<span class="t">${promptText()}</span>${timer}`;
+  const evb = s.event && G.EVENTS[s.event.id] ? `<button class="evbadge" data-act="evinfo" title="Aktuelles Ereignis – antippen für Erklärung">${evIcon(s.event.id, 'evb-ic')}<span>${esc(G.EVENTS[s.event.id].t)}</span></button>` : '';
+  $('#prompt').innerHTML = `${dot}<span class="t">${promptText()}</span>${timer}${evb}`;
 }
 
 /* ---------- Hand & Aktionen ---------- */
@@ -750,7 +752,7 @@ function renderDock() {
   if (s.phase === 'turn' && s.turn.mode === 'roadBuilding' && mine) acts += `<button class="abtn" data-act="endRB">${I('end')}<span>Fertig</span></button>`;
   const ab = (k, label, cost, ok, act, icon, fb) => `<button class="abtn ${A.build === k ? 'on' : ''}" data-act="${act}" ${act === 'build' ? `data-k="${k}"` : ''} ${ok ? '' : 'disabled'}>${bi(icon, fb)}<span>${label}</span>${costIcons(cost)}</button>`;
   let bOpts = '';
-  bOpts += ab('road', 'Strasse', COST.road, rolled && can(COST.road) && G.countPieces(s, me, 'road') < 15, 'build', 'b_road', 'roadico');
+  bOpts += ab('road', 'Strasse', G.costOf(s, 'road'), rolled && can(G.costOf(s, 'road')) && G.countPieces(s, me, 'road') < 15, 'build', 'b_road', 'roadico');
   bOpts += ab('settlement', 'Siedlung', COST.settlement, rolled && can(COST.settlement) && G.countPieces(s, me, 'settlement') < 5, 'build', 'b_house', 'house');
   bOpts += ab('city', 'Stadt', COST.city, rolled && can(COST.city) && G.countPieces(s, me, 'city') < 4 && G.legalCities(s, me).length, 'build', 'b_city', 'vp');
   bOpts += ab('dev', 'Entwicklung', COST.dev, rolled && can(COST.dev) && s.devDeck.length, 'buyDev', 'b_knight', 'cards');
@@ -809,7 +811,7 @@ function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHT
 function renderModal() {
   if (A.screen !== 'game' || !A.S) return;
   const s = A.S, me = A.me, mine = canAct();
-  if (A.introRunning) { closeModal(); return; }
+  if (A.introRunning || A.replay) { closeModal(); return; }
   if (A.coverFor !== null && A.coverFor !== undefined) return;
   if (A.userModal === 'menu') { /* Menü hat Vorrang, damit die Lautstärke bedienbar bleibt */ }
   // Phasen-Dialoge
@@ -925,6 +927,7 @@ function helpHTML() {
   <p>Ziel: Als Erste oder Erster <b>${A.S ? A.S.opts.vp : 10} Siegpunkte</b> im eigenen Zug erreichen.</p>
   <h4>Ablauf</h4><ul><li>Zu Beginn wird die Reihenfolge ausgewürfelt (höchste Zahl beginnt).</li><li>Gründung: Jeder setzt eine Siedlung mit Strasse, dann in umgekehrter Reihenfolge eine zweite. Für jede Startsiedlung gibt es sofort je 1 Rohstoff pro angrenzendem Landfeld.</li><li>Im Zug: würfeln → alle mit Siedlungen an Feldern dieser Zahl erhalten Rohstoffe (Stadt = 2) → handeln und bauen → Zug beenden.</li></ul>
   <h4>Inselgrösse</h4><ul><li><b>Normal:</b> 19 Landfelder, 2–4 Spieler.</li><li><b>Gross:</b> 30 Landfelder, 2–6 Spieler, mehr Rohstoffe (je 24) und 34 Entwicklungskarten. Mehr Platz zum Ausbreiten.</li><li><b>Extra-Bauphase</b> (bei 5–6 Spielern): Nach jedem Zug dürfen alle anderen der Reihe nach bauen oder Karten kaufen – aber nicht handeln und keine Karten ausspielen. Mit „Fertig gebaut“ ist der Nächste dran.</li></ul>
+  <h4>Ereigniskarten (Option)</h4><p>Sind sie eingeschaltet, kann zu Beginn jeder Runde eine Karte gezogen werden (bei „selten“ etwa jede dritte Runde). Sie gilt bis zum Ende der Runde; das aktuelle Ereignis steht oben in der Hinweiszeile und lässt sich antippen.</p><ul>${Object.keys(G.EVENTS).map(k => `<li><b>${G.EVENTS[k].t}:</b> ${G.EVENTS[k].d}</li>`).join('')}</ul>
   <h4>Baukosten</h4>
   <div class="costrow"><span>Strasse (0 P.)</span>${miniRes(COST.road)}</div><div class="costrow"><span>Siedlung (1 P.)</span>${miniRes(COST.settlement)}</div><div class="costrow"><span>Stadt (2 P.)</span>${miniRes(COST.city)}</div><div class="costrow"><span>Entwicklungskarte</span>${miniRes(COST.dev)}</div>
   <h4>Wichtige Regeln</h4><ul><li><b>Abstandsregel:</b> Zwischen zwei Siedlungen müssen mindestens zwei Wege liegen.</li><li>Siedlungen brauchen eine eigene Strasse als Anschluss; fremde Siedlungen unterbrechen Strassen.</li><li><b>Die 7:</b> Wer mehr als 7 Karten hat, gibt die Hälfte ab (abgerundet). Dann wird der Räuber versetzt: Das Feld bringt nichts mehr, und du raubst einem Nachbarn eine Karte.</li><li><b>Handel:</b> Nur mit dem Spieler am Zug. Bank 4:1, Hafen 3:1, Spezialhafen 2:1 (nur dessen Rohstoff).</li><li><b>Entwicklungskarten:</b> 1 pro Zug ausspielen, nicht im selben Zug wie gekauft (Ausnahme: Siegpunkt zum Sieg).</li><li><b>Längste Handelsstrasse</b> (ab 5) und <b>Grösste Rittermacht</b> (ab 3 Rittern): je 2 Punkte, wechseln, wenn jemand mehr hat.</li><li>Vorrat knapp: Reicht ein Rohstoff nicht für alle, bekommt niemand davon.</li></ul>
@@ -951,7 +954,8 @@ function endHTML() {
   <h3 style="color:var(--gold2);font-size:18px">Punkteverlauf</h3><svg class="chart" viewBox="0 0 320 160" role="img" aria-label="Punkteverlauf je Runde">${lines}</svg>
   <h3 style="color:var(--gold2);font-size:18px">Würfelglück <span class="note">(Balken = gewürfelt, Strich = erwartet)</span></h3><svg class="chart" viewBox="0 0 320 160" role="img" aria-label="Verteilung der Würfe">${bars}</svg>
   <div class="stats-grid">${s.players.map((p, i) => `<div class="stat"><span style="color:${pcolor(i)};font-weight:800">${esc(p.name)}</span><b>${s.stats.got[i]}</b><span>Rohstoffe erhalten · ${s.stats.stole[i]}× geraubt · ${s.stats.lost[i]}× beraubt · ${p.knights} Ritter · Strasse ${p.roadLen}</span></div>`).join('')}</div>
-  <div class="foot"><button class="btn ghost" data-act="home">Startseite</button>${host ? '<button class="btn primary" data-act="rematch">Revanche (neue Insel)</button>' : '<span class="note">Der Gastgeber kann eine Revanche starten.</span>'}</div>`;
+  ${awardsHTML(s)}
+  <div class="foot"><button class="btn ghost" data-act="home">Startseite</button>${s.chron && s.chron.length ? '<button class="btn" data-act="replay">▶ Rückblick ansehen</button>' : ''}<button class="btn ghost" data-act="saveImg">Als Bild speichern</button>${host ? '<button class="btn primary" data-act="rematch">Revanche (neue Insel)</button>' : '<span class="note">Der Gastgeber kann eine Revanche starten.</span>'}</div>`;
 }
 
 /* ---------- Bestätigungsleiste ---------- */
@@ -1058,6 +1062,8 @@ document.addEventListener('click', e => {
     case 'endRB': dispatch({ type: 'endRoadBuilding' }); break;
     case 'bmenu': A.bmenu = !A.bmenu; { const m = $('#bmenu'); if (m) m.classList.toggle('open', A.bmenu); b.classList.toggle('open', A.bmenu); b.setAttribute('aria-expanded', A.bmenu ? 'true' : 'false'); } break;
     case 'build': A.bmenu = false; A.build = A.build === b.dataset.k ? null : b.dataset.k; A.sel = null; render(); break;
+    case 'evinfo': if (A.S && A.S.event) showEventCard(A.S.event.id, null, true); break;
+    case 'evClose': { const o = $('#evcard'); if (o) o.remove(); break; }
     case 'sbpDone': A.bmenu = false; A.build = null; dispatch({ type: 'sbpDone' }); break;
     case 'buyDev': A.bmenu = false; { const m = $('#bmenu'); if (m) m.classList.remove('open'); } dispatch({ type: 'buyDev' }); break;
     case 'cancelSel': A.sel = null; renderHighlights(); renderConfirm(); break;
@@ -1086,6 +1092,13 @@ document.addEventListener('click', e => {
     case 'stealPick': { const v = A.stealVictim; b.classList.add('picked'); A.stealVictim = null; setTimeout(() => dispatch({ type: 'steal', victim: v, pick: +b.dataset.k }), 220); break; }
     case 'emoji': sendChat(b.dataset.e); break;
     case 'rematch': rematch(); break;
+    case 'replay': startReplay(); break;
+    case 'saveImg': saveSummaryImage(); break;
+    case 'rpPlay': if (A.replay) { if (A.replay.i >= A.replay.n) A.replay.i = 0; A.replay.play = !A.replay.play; renderReplay(); scheduleReplay(); } break;
+    case 'rpPrev': if (A.replay) { A.replay.play = false; replayJump(-1); } break;
+    case 'rpNext': if (A.replay) { A.replay.play = false; replayJump(1); } break;
+    case 'rpSpeed': if (A.replay) { A.replay.speed = A.replay.speed >= 4 ? 1 : A.replay.speed * 2; renderReplay(); } break;
+    case 'rpClose': stopReplay(); break;
     case 'skipIntro': skipIntro(); break;
     case 'uncover': A.shownCover = A.coverFor; A.coverFor = null; $('#cover').classList.add('hidden'); render(); break;
   }
@@ -1113,6 +1126,7 @@ function addPending(ev) {
   for (const h of ev.hexes) {
     const r = TERRAIN_RES[s.board.terrain[h]]; if (!left[r]) continue;
     let n = 0; for (const v of GEO.H[h].v) { const b = s.bld[v]; if (b && b.p === me) n += b.city ? 2 : 1; }
+    const tr = s.board.terrain[h]; if ((tr === 'fields' && G.evOn(s, 'harvest')) || (tr === 'hills' && G.evOn(s, 'landslide'))) n *= 2;
     n = Math.min(n, left[r]); if (!n) continue; left[r] -= n;
     A.pend[h] = { r, n: (A.pend[h] && A.pend[h].r === r ? A.pend[h].n : 0) + n };
   }
@@ -1198,6 +1212,7 @@ async function animate(ev) {
     case 'play': toast(`${pTag(ev.p)} spielt <b>${DEV_DE[ev.t]}</b>${ev.t === 'mono' ? ' auf ' + resIcon(ev.res) + ' (+' + ev.n + ')' : ''}.`); break;
     case 'trade': toast(`${pTag(ev.p)} und ${pTag(ev.o)} handeln.`); Snd.card(); break;
     case 'win': Snd.win(); confetti(); break;
+    case 'evcard': await showEventCard(ev.card, ev.gains); break;
   }
 }
 function showDice(d) {
@@ -1441,6 +1456,124 @@ function watchHome() {
   if (A.homeUnsub) A.homeUnsub.forEach(u => u());
   A.homeUnsub = [Net.watchOpen(list => { A.openGames = list; renderOnlineBox(); })];
 }
+/* ---------- Partie-Rückblick ---------- */
+function awards(s) {
+  const P = s.players.map((_, i) => i), st = s.stats, out = [];
+  const best = (f, min) => { let b = -1, bv = min; P.forEach(i => { const v = f(i); if (v > bv) { bv = v; b = i; } }); return b < 0 ? null : { p: b, v: bv }; };
+  const add = (t, x, d) => { if (x) out.push({ t, p: x.p, d: d(x.v) }); };
+  add('Strassenkönig', best(i => s.players[i].roadLen, 2), v => `längste Strasse: ${v}`);
+  add('Ritterheld', best(i => s.players[i].knights, 0), v => `${v} Ritter ausgespielt`);
+  add('Glückspilz', best(i => st.got[i], 0), v => `${v} Rohstoffe erhalten`);
+  if (st.gotRes) add('Schafbaron', best(i => st.gotRes[i].wool, 2), v => `${v}× Wolle`);
+  add('Räuberhauptmann', best(i => st.stole[i], 0), v => `${v}× geraubt`);
+  add('Pechvogel', best(i => st.lost[i], 0), v => `${v}× beraubt`);
+  add('Baumeister', best(i => st.builds[i], 0), v => `${v} Bauwerke`);
+  return out;
+}
+function awardsHTML(s) {
+  const a = awards(s); if (!a.length) return '';
+  return `<h3 style="color:var(--gold2);font-size:18px">Auszeichnungen</h3><div class="awards">${a.map(x => `<div class="award"><b>${x.t}</b><span>${pTag(x.p)}</span><small>${esc(x.d)}</small></div>`).join('')}</div>`;
+}
+function turningPoints(s) {
+  const out = []; let lead = null;
+  (s.stats.vpHist || []).forEach((r, k) => { const mx = Math.max(...r); const ls = r.map((v, i) => v === mx ? i : -1).filter(i => i >= 0); if (ls.length === 1 && ls[0] !== lead && mx > 2) { if (lead !== null) out.push({ round: k, p: ls[0] }); lead = ls[0]; } });
+  return out;
+}
+function replayState(i) {
+  const s = A.S, R = Object.assign({}, s, { bld: {}, roads: {}, board: Object.assign({}, s.board) });
+  R.board.robber = GEO.land.find(h => s.board.terrain[h] === 'desert');
+  for (let k = 0; k < i; k++) { const [t, p, c, v] = s.chron[k]; if (c === 's') R.bld[v] = { p, city: false }; else if (c === 'c') R.bld[v] = { p, city: true }; else if (c === 'r') R.roads[v] = p; else if (c === 'R') R.board.robber = v; }
+  return R;
+}
+function replayText(e) {
+  const [t, p, c, v] = e, n = p >= 0 ? pTag(p) : '';
+  return ({ d: `${n} würfelt <b>${v}</b>`, s: `${n} baut eine Siedlung`, c: `${n} baut eine Stadt`, r: `${n} baut eine Strasse`, R: `${n} versetzt den Räuber`, e: `Ereignis: <b>${esc((G.EVENTS[v] || {}).t || '')}</b>`, A: `${n} erhält die Grösste Rittermacht`, L: `${n} erhält die Längste Handelsstrasse`, W: `🏆 ${n} gewinnt!` })[c] || '';
+}
+function startReplay() {
+  const s = A.S; if (!s || !s.chron || !s.chron.length) { toast('Für diese Partie gibt es keinen Rückblick.', true); return; }
+  A.userModal = null; A.replay = { i: 0, n: s.chron.length, play: true, speed: 1, timer: null, tp: turningPoints(s), shownTp: -1 };
+  closeModal(); document.body.classList.add('replaying');
+  const o = document.createElement('div'); o.id = 'replay'; o.className = 'replay';
+  o.innerHTML = `<div class="rp-top"><div class="rp-title">Rückblick</div><div class="rp-cap" id="rpCap"></div><button class="tbtn" data-act="rpClose" aria-label="Rückblick beenden">✕</button></div>
+    <div class="rp-bot"><svg class="rp-chart" id="rpChart" viewBox="0 0 320 90" preserveAspectRatio="none" aria-label="Punkteverlauf"></svg>
+    <div class="rp-ctl"><button class="tbtn" data-act="rpPrev" aria-label="Zurück">⏮</button><button class="tbtn rp-play" data-act="rpPlay" id="rpPlay" aria-label="Abspielen oder Pause">❚❚</button><button class="tbtn" data-act="rpNext" aria-label="Weiter">⏭</button>
+    <input type="range" id="rpRange" min="0" max="${A.replay.n}" value="0" aria-label="Zeitleiste"><button class="btn small" data-act="rpSpeed" id="rpSpeed">1×</button></div></div>
+    <div class="rp-end hidden" id="rpEnd"></div>`;
+  document.body.appendChild(o);
+  $('#rpRange').addEventListener('input', e => { A.replay.play = false; A.replay.i = +e.target.value; renderReplay(); scheduleReplay(); });
+  renderReplay(); scheduleReplay();
+}
+function replayJump(d) {
+  const R = A.replay, C = A.S.chron; let i = R.i + d;
+  while (i > 0 && i < R.n && C[i - 1][2] !== 'd') i += d; // bis zum nächsten Würfelwurf
+  R.i = Math.max(0, Math.min(R.n, i)); renderReplay(); scheduleReplay();
+}
+function renderReplay() {
+  const R = A.replay, s = A.S; if (!R || !$('#replay')) return;
+  const real = A.S, last = s.chron[R.i - 1];
+  const drop = new Set(); if (last && (last[2] === 's' || last[2] === 'c')) drop.add('v' + last[3]); if (last && last[2] === 'r') drop.add('e' + last[3]);
+  A.S = replayState(R.i); try { renderPieces(drop); } finally { A.S = real; }
+  const t = last ? last[0] : 0, rounds = Math.max(1, Math.ceil((s.turnNo + 1) / s.players.length));
+  $('#rpCap').innerHTML = `<span class="rp-turn">Zug ${t + 1}</span> ${last ? replayText(last) : 'Die Insel ist noch unbebaut …'}`;
+  $('#rpRange').value = R.i; $('#rpPlay').textContent = R.play ? '❚❚' : '▶'; $('#rpSpeed').textContent = R.speed + '×';
+  const hist = s.stats.vpHist || [], mx = Math.max(s.opts.vp, ...hist.flat(), 1), W = 320, H = 90;
+  const xr = k => 6 + k * ((W - 12) / Math.max(1, hist.length - 1));
+  const cur = Math.min(hist.length - 1, Math.floor(t / s.players.length) + 1);
+  $('#rpChart').innerHTML = s.players.map((p, i) => `<polyline points="${hist.slice(0, cur + 1).map((r, k) => `${xr(k).toFixed(1)},${(H - 6 - r[i] / mx * (H - 14)).toFixed(1)}`).join(' ')}" fill="none" stroke="${pcolor(i)}" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('') + `<line x1="${xr(Math.max(0, cur)).toFixed(1)}" x2="${xr(Math.max(0, cur)).toFixed(1)}" y1="2" y2="${H - 2}" stroke="#ffe6a0" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`;
+  const tp = R.tp.filter(x => x.round <= cur).pop();
+  if (tp && R.tp.indexOf(tp) > R.shownTp && R.play) { R.shownTp = R.tp.indexOf(tp); toast(`Wendepunkt in Runde ${tp.round}: ${pTag(tp.p)} übernimmt die Führung!`); }
+  const end = $('#rpEnd');
+  if (R.i >= R.n) { end.classList.remove('hidden'); end.innerHTML = `<h2>🏆 ${esc(pname(s.winner))} gewinnt!</h2>${awardsHTML(s)}<div class="foot"><button class="btn ghost" data-act="saveImg">Als Bild speichern</button><button class="btn primary" data-act="rpClose">Schliessen</button></div>`; }
+  else end.classList.add('hidden');
+}
+function scheduleReplay() {
+  const R = A.replay; if (!R) return; clearTimeout(R.timer);
+  if (!R.play || R.i >= R.n) { if (R.i >= R.n) { R.play = false; renderReplay(); } return; }
+  const nx = A.S.chron[R.i], dly = (nx && nx[2] === 'd' ? 650 : nx && nx[2] === 'e' ? 1100 : 380) / R.speed;
+  R.timer = setTimeout(() => { if (!A.replay) return; R.i++; if (A.S.chron[R.i - 1] && /[scr]/.test(A.S.chron[R.i - 1][2])) { try { Snd.build(); } catch (e) { } } renderReplay(); scheduleReplay(); }, dly);
+}
+function stopReplay() {
+  if (!A.replay) return; clearTimeout(A.replay.timer); A.replay = null;
+  const o = $('#replay'); if (o) o.remove(); document.body.classList.remove('replaying');
+  A.modalKey = null; renderPieces(); renderModal();
+}
+function saveSummaryImage() {
+  const s = A.S; if (!s) return;
+  const c = document.createElement('canvas'), W = 1080, Hh = 1350; c.width = W; c.height = Hh; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, Hh); g.addColorStop(0, '#3e2616'); g.addColorStop(1, '#1d120a'); x.fillStyle = g; x.fillRect(0, 0, W, Hh);
+  x.strokeStyle = '#b8873b'; x.lineWidth = 6; x.strokeRect(24, 24, W - 48, Hh - 48);
+  x.textAlign = 'center'; x.fillStyle = '#ffd98a'; x.font = '900 84px Cinzel, Georgia, serif'; x.fillText('INSELREICH', W / 2, 140);
+  x.fillStyle = '#f3d58e'; x.font = '700 38px Georgia, serif'; x.fillText(`${pname(s.winner)} gewinnt!`, W / 2, 210);
+  x.fillStyle = '#d9c39a'; x.font = '28px sans-serif'; x.fillText(`${new Date(s.stats.end || Date.now()).toLocaleDateString('de-CH')} · ${s.turnNo} Züge · ${s.layout === 'big' ? 'Grosse Insel' : 'Normale Insel'}`, W / 2, 256);
+  const rank = s.players.map((p, i) => i).sort((a, b) => G.vpOf(s, b, true) - G.vpOf(s, a, true));
+  x.textAlign = 'left'; rank.forEach((i, k) => { const y = 330 + k * 54; x.fillStyle = pcolor(i); x.beginPath(); x.arc(120, y - 12, 16, 0, 7); x.fill(); x.fillStyle = '#f6ecd9'; x.font = '700 34px sans-serif'; x.fillText(`${k + 1}. ${pname(i)}`, 150, y); x.textAlign = 'right'; x.fillText(`${G.vpOf(s, i, true)} Punkte`, W - 110, y); x.textAlign = 'left'; });
+  const top = 330 + rank.length * 54 + 30, ch = 330, hist = s.stats.vpHist || [], mx = Math.max(s.opts.vp, ...hist.flat(), 1);
+  x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(90, top, W - 180, ch);
+  s.players.forEach((p, i) => { x.strokeStyle = pcolor(i); x.lineWidth = 6; x.lineJoin = 'round'; x.beginPath(); hist.forEach((r, k) => { const px = 110 + k * ((W - 220) / Math.max(1, hist.length - 1)), py = top + ch - 20 - r[i] / mx * (ch - 40); k ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); });
+  let y = top + ch + 70; x.fillStyle = '#ffd98a'; x.font = '700 36px Georgia, serif'; x.fillText('Auszeichnungen', 90, y); y += 20;
+  awards(s).slice(0, 6).forEach(a => { y += 50; x.fillStyle = '#f3d58e'; x.font = '700 30px sans-serif'; x.fillText(a.t, 90, y); x.fillStyle = pcolor(a.p); x.fillText(pname(a.p), 430, y); x.fillStyle = '#d9c39a'; x.font = '26px sans-serif'; x.fillText(a.d, 700, y); });
+  c.toBlob(b => {
+    if (!b) { toast('Bild konnte nicht erstellt werden.', true); return; }
+    try { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'inselreich-rueckblick.png'; document.body.appendChild(a); a.click(); a.remove(); toast('Bild wird gespeichert … (falls nichts passiert: Screenshot machen)'); } catch (e) { toast('Speichern ist hier nicht möglich – mach am besten einen Screenshot.', true); }
+  }, 'image/png');
+}
+
+/* ---------- Ereigniskarten ---------- */
+function evIcon(id, cls) {
+  const src = window.EVENT_IMG && EVENT_IMG[id];
+  return src ? `<img src="${src}" alt="" class="${cls}">` : `<span class="${cls} evfall">${I('cards')}</span>`;
+}
+function showEventCard(id, gains, manual) {
+  const E = G.EVENTS[id]; if (!E) return Promise.resolve();
+  const old = $('#evcard'); if (old) old.remove();
+  const g = gains && Object.keys(gains).length ? `<p class="evgain">${Object.keys(gains).map(p => `${pTag(+p)} +${RES.filter(r => gains[p][r]).map(r => resIcon(r)).join('')}`).join(' · ')}</p>` : '';
+  const o = document.createElement('div'); o.id = 'evcard'; o.className = 'evover';
+  o.innerHTML = `<div class="evflip"><div class="evcard"><div class="evkick">${manual ? 'Aktuelles Ereignis' : 'Neue Runde – Ereignis!'}</div>${evIcon(id, 'evimg')}<h3>${esc(E.t)}</h3><p>${esc(E.d)}</p>${g}<p class="evnote">Gilt bis zum Ende dieser Runde.</p><button class="btn primary" data-act="evClose">Verstanden</button></div></div>`;
+  document.body.appendChild(o);
+  if (!manual) { try { Snd.card(); } catch (e) { } }
+  return new Promise(res => { const done = () => { if (o.isConnected) o.remove(); res(); }; o.addEventListener('click', e => { if (e.target === o || (e.target.closest && e.target.closest('[data-act=evClose]'))) done(); }); setTimeout(done, manual ? 20000 : 7000); });
+}
+
 /* ---------- Intro-Trailer ---------- */
 function isXmasTime() { const d = new Date(), m = d.getMonth(), t = d.getDate(); return (m === 11 && t <= 26) || store.get('xmasSkin', false); }
 function playIntro() {
