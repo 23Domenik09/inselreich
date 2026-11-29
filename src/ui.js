@@ -176,7 +176,7 @@ function renderHome() {
       <div class="vlist">
         <button class="btn green big" data-act="localSetup">${I('play')} Lokales Spiel einrichten</button>
         <button class="btn" data-act="quickBot">${I('robotico')} Schnellstart gegen 2 Computer</button>
-        <div class="row"><button class="btn ghost" style="flex:1" data-act="help">${I('help')} Spielregeln</button><button class="btn ghost" style="flex:1" data-act="music" id="homeMus">${I(Music.on ? 'note' : 'nonote')} Musik ${Music.on ? 'an' : 'aus'}</button></div>
+        <div class="row"><button class="btn ghost" style="flex:1" data-act="help">${I('help')} Spielregeln</button><button class="btn ghost" style="flex:1" data-act="intro">▶ Intro</button><button class="btn ghost" style="flex:1" data-act="music" id="homeMus">${I(Music.on ? 'note' : 'nonote')} Musik ${Music.on ? 'an' : 'aus'}</button></div>
       </div>
     </div></div>`;
   $('#nameIn').addEventListener('input', e => { A.name = e.target.value.trim(); store.set('name', A.name); });
@@ -851,7 +851,7 @@ function stepRow(side, r, val, max) { return `<div class="pick"><div class="rcar
 function userModalHTML(k) {
   const s = A.S, me = A.me, p = s.players[me];
   if (k === 'help') return helpHTML();
-  if (k === 'menu') return `<h2>Menü</h2><div class="vlist"><button class="btn" data-act="help">${I('help')} Spielregeln</button><button class="btn" data-act="sound">${I(A.sound ? 'sound' : 'mute')} Geräusche ${A.sound ? 'aus' : 'an'}schalten</button><button class="btn" data-act="music">${I(Music.on ? 'note' : 'nonote')} Musik ${Music.on ? 'aus' : 'an'}schalten</button><label class="volrow">${I('note')} Lautstärke Musik<input type="range" id="musVol" min="0" max="1" step="0.05" value="${Music.vol}" aria-label="Lautstärke der Musik"></label><button class="btn" data-act="sideFromMenu">${I('log')} Verlauf & Chat</button></div><h2 style="font-size:20px">Spiel verlassen?</h2><p>${A.mode === 'online' ? 'Du kannst jederzeit über den Code zurückkehren – die Partie wird gespeichert.' : 'Das lokale Spiel geht dabei verloren.'}</p><div class="foot"><button class="btn ghost" data-act="close">Weiterspielen</button><button class="btn primary" data-act="home">Zur Startseite</button></div>`;
+  if (k === 'menu') return `<h2>Menü</h2><div class="vlist"><button class="btn" data-act="help">${I('help')} Spielregeln</button><button class="btn" data-act="sound">${I(A.sound ? 'sound' : 'mute')} Geräusche ${A.sound ? 'aus' : 'an'}schalten</button><button class="btn" data-act="music">${I(Music.on ? 'note' : 'nonote')} Musik ${Music.on ? 'aus' : 'an'}schalten</button><label class="volrow">${I('note')} Lautstärke Musik<input type="range" id="musVol" min="0" max="1" step="0.05" value="${Music.vol}" aria-label="Lautstärke der Musik"></label><button class="btn" data-act="sideFromMenu">${I('log')} Verlauf & Chat</button><button class="btn" data-act="intro">▶ Intro ansehen</button></div><h2 style="font-size:20px">Spiel verlassen?</h2><p>${A.mode === 'online' ? 'Du kannst jederzeit über den Code zurückkehren – die Partie wird gespeichert.' : 'Das lokale Spiel geht dabei verloren.'}</p><div class="foot"><button class="btn ghost" data-act="close">Weiterspielen</button><button class="btn primary" data-act="home">Zur Startseite</button></div>`;
   if (k === 'trade' || k === 'counter') {
     const f = A.form;
     const counter = k === 'counter';
@@ -995,6 +995,7 @@ document.addEventListener('click', e => {
     case 'quickBot': quickBot(); break;
     case 'lpColor': case 'lpMove': case 'lpDel': case 'lpAdd': localAction(act, b); break;
     case 'home': closeModal(); stopWatch(); A.S = null; A.mode = null; clearTimeout(A.botTimer); document.body.classList.remove('xmas'); snow(false); try { history.replaceState(null, '', location.pathname); } catch (er) { } renderHome(); if (Net.ready) watchHome(); break;
+    case 'intro': A.userModal = null; closeModal(); playIntro(); break;
     case 'help': A.userModal = 'help'; if (A.screen === 'game') renderModal(); else modal(helpHTML()); break;
     case 'close': A.userModal = null; A.form = null; closeModal(); renderModal(); break;
     case 'newOnline': newOnline(); break;
@@ -1403,6 +1404,13 @@ function watchHome() {
   if (A.homeUnsub) A.homeUnsub.forEach(u => u());
   A.homeUnsub = [Net.watchOpen(list => { A.openGames = list; renderOnlineBox(); })];
 }
+/* ---------- Intro-Trailer ---------- */
+function isXmasTime() { const d = new Date(), m = d.getMonth(), t = d.getDate(); return (m === 11 && t <= 26) || store.get('xmasSkin', false); }
+function playIntro() {
+  if (!window.Trailer) return;
+  Trailer.play({ xmas: isXmasTime(), onStart: () => { try { Music.start(); } catch (e) { } } });
+}
+
 /* ---------- Neue Version verfügbar ---------- */
 function checkUpdate() {
   if (!webHosted() || !window.fetch) return;
@@ -1431,6 +1439,7 @@ function boot() {
   }
   Net.onStatus = (k, msg) => { if (msg) toast(esc(msg), k === 'err' || k === 'lost'); };
   renderHome();
+  if (!store.get('introSeen', false) && !/^#spiel-/i.test(location.hash || '') && window.Trailer) playIntro();
   Net.init().then(ok => {
     renderOnlineBox();
     if (ok) {

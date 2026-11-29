@@ -8,7 +8,7 @@
   function need(res, cost) { const n = {}; for (const k in cost) { const d = cost[k] - (res[k] || 0); if (d > 0) n[k] = d; } return n; }
   const sumObj = o => Object.values(o).reduce((a, b) => a + b, 0);
 
-  function production(s, p) {
+  function production(s, p) { G.useLayout(s.layout);
     const prod = G.zero();
     for (const v in s.bld) {
       const b = s.bld[v]; if (b.p !== p) continue;
@@ -31,7 +31,7 @@
   }
 
   // Strasse, die Richtung bester freier Kreuzung führt (BFS bis Tiefe 3)
-  function roadTarget(s, p) {
+  function roadTarget(s, p) { G.useLayout(s.layout);
     const roads = G.legalRoads(s, p);
     if (!roads.length) return null;
     let best = null, bestSc = -1;
@@ -52,7 +52,7 @@
   }
 
   const lvl = (s, p) => (s.players[p] && s.players[p].level) || 'normal';
-  function act(s, p) {
+  function act(s, p) { G.useLayout(s.layout);
     const L = lvl(s, p);
     if (s.phase === 'order') return { type: 'orderRoll' };
     if (s.phase === 'setup') {
@@ -91,6 +91,17 @@
     if (t.mode === 'roadBuilding') {
       const e = roadTarget(s, p);
       return e === null ? { type: 'endRoadBuilding' } : { type: 'buildRoad', e };
+    }
+    if (t.mode === 'sbp') { // Extra-Bauphase: nur bauen
+      if (L === 'easy' && Math.random() < 0.5) return { type: 'sbpDone' };
+      for (const g of goals(s, p)) {
+        if (!G.canPay(me.res, g.cost)) continue;
+        if (g.kind === 'city' && G.legalCities(s, p).length) return { type: 'buildCity', v: G.legalCities(s, p).sort((a, b) => G.vertexScore(s, b) - G.vertexScore(s, a))[0] };
+        if (g.kind === 'settlement') { const l = G.legalSettlements(s, p, false); if (l.length) return { type: 'buildSettlement', v: l.sort((a, b) => G.vertexScore(s, b, p) - G.vertexScore(s, a, p))[0] }; }
+        if (g.kind === 'dev' && s.devDeck.length) return { type: 'buyDev' };
+        if (g.kind === 'road') { const e = roadTarget(s, p); if (e !== null) return { type: 'buildRoad', e }; }
+      }
+      return { type: 'sbpDone' };
     }
     // main
     const playable = me.dev.filter(d => d.turn !== s.turnNo && d.t !== 'vp');
@@ -151,7 +162,7 @@
     return { type: 'endTurn' };
   }
 
-  function chooseDiscard(s, p, n) {
+  function chooseDiscard(s, p, n) { G.useLayout(s.layout);
     const r = Object.assign({}, s.players[p].res); const out = G.zero();
     const g = goals(s, p)[0]; const keep = g ? g.cost : {};
     for (let i = 0; i < n; i++) {
@@ -162,7 +173,7 @@
     return out;
   }
 
-  function chooseRobber(s, p) {
+  function chooseRobber(s, p) { G.useLayout(s.layout);
     const legal = G.robberTargets(s, p);
     let best = legal[0], bs = -1e9;
     const leader = s.players.map((_, i) => i).filter(i => i !== p).sort((a, b) => G.vpOf(s, b) - G.vpOf(s, a))[0];
@@ -183,7 +194,7 @@
   }
 
   // Antwort auf ein Handelsangebot. Rückgabe: {kind:'accept'} | {kind:'reject'}
-  function respond(s, p, trade) {
+  function respond(s, p, trade) { G.useLayout(s.layout);
     const me = s.players[p];
     if (!G.canPay(me.res, trade.get)) return { kind: 'reject' };
     const L = lvl(s, p);
