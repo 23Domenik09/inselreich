@@ -115,7 +115,7 @@
     const coast = {};
     sea.forEach(si => { coast[si] = E.map((e, i) => i).filter(i => E[i].hexes.includes(si) && E[i].hexes.some(j => H[j].land)); });
     const xs = H.map(h => h.x), ys = H.map(h => h.y);
-    const box = { x0: Math.min(...xs) - 1.15, y0: Math.min(...ys) - 1.05, x1: Math.max(...xs) + 1.15, y1: Math.max(...ys) + 1.05 };
+    const box = { x0: Math.min(...xs) - 1.4, y0: Math.min(...ys) - 1.2, x1: Math.max(...xs) + 1.4, y1: Math.max(...ys) + 1.2 };
     return { H, V, E, land, sea, coast, box };
   }
   const GEO = {}, GEO_CACHE = {};
@@ -213,7 +213,7 @@
   /* ---------- Spiel anlegen ---------- */
   // players: [{id,name,color,bot}] in Sitzreihenfolge; opts siehe defaultOpts
   function defaultOpts() {
-    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false };
+    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false, mode: 'island', size: 'normal', extraBuild: true };
   }
   function createGame(players, opts, seed) {
     opts = Object.assign(defaultOpts(), opts || {});
@@ -647,7 +647,7 @@
   function cleanRes(r) { const o = zero(); for (const k of RES) o[k] = Math.max(0, Math.floor((r && r[k]) || 0)); return o; }
   function needMain(s) { if (s.phase !== 'turn' || s.turn.mode !== 'main') err('Jetzt nicht möglich.'); }
   function needBuild(s) { if (s.phase !== 'turn' || (s.turn.mode !== 'main' && s.turn.mode !== 'sbp')) err('Jetzt nicht möglich.'); }
-  function extraBuild(s) { return s.opts.extraBuild === true || (s.opts.extraBuild !== false && s.players.length >= 5); }
+  function extraBuild(s) { return s.opts.extraBuild !== false && s.players.length >= 5; }
   function advanceTurn(s, p) {
     const i = s.turnOrder.indexOf(p);
     const ni = (i + 1) % s.turnOrder.length;

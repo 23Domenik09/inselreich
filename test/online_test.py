@@ -6,6 +6,7 @@ from playwright.async_api import async_playwright
 R = pathlib.Path(__file__).resolve().parent.parent
 URL = (R / 'dist' / 'index.html').as_uri()
 SECS = int(sys.argv[1]) if len(sys.argv) > 1 else 40
+BIG = len(sys.argv) > 2 and sys.argv[2] == 'big'
 INIT = "window.IR_BROKERS=['ws://localhost:8765'];try{localStorage.setItem('ir_introSeen','1');localStorage.setItem('ir_music','false');}catch(e){}"
 
 async def page(b, name, w=412, h=915):
@@ -33,7 +34,13 @@ async def main():
             await C.click('text=Beitreten', force=True); await C.wait_for_timeout(4000)
             joined = await H.evaluate("document.body.innerText.includes('Mitspieler')")
             print('Beitritt beim Gastgeber sichtbar:', joined); ok &= joined
+            if BIG:
+                await H.click('[data-optchoice=size][data-v=big]', force=True); await H.wait_for_timeout(1200)
+                for _ in range(3):
+                    await H.click('[data-act=addBot]', force=True); await H.wait_for_timeout(900)
             await C.click('text=Ich bin bereit', force=True); await H.wait_for_timeout(2500)
+            await H.screenshot(path='shots/online_lobby.png', full_page=True)
+            print('Lobby:', (await H.evaluate("document.body.innerText.match(/Spieler \\(\\d\\/\\d\\)[\\s\\S]{0,260}/)?.[0]")))
             await H.click('text=Spiel starten', force=True); await H.wait_for_timeout(4000)
             for pg in (H, C):
                 sk = pg.locator('text=Überspringen')
@@ -44,6 +51,7 @@ async def main():
             while t < SECS:
                 await H.wait_for_timeout(3000); t += 3
             await H.wait_for_timeout(2000)
+            print('Brett', await C.evaluate('__A.S.layout'), 'Spieler', await C.evaluate('__A.S.players.length'))
             hv, cv = await H.evaluate('__A.S.v'), await C.evaluate('__A.S.v')
             same = await H.evaluate('JSON.stringify(__A.S.bld)') == await C.evaluate('JSON.stringify(__A.S.bld)')
             size = await H.evaluate('JSON.stringify(__A.S).length')

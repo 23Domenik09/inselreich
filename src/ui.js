@@ -7,14 +7,15 @@ const $ = (s, el) => (el || document).querySelector(s);
 const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const I = ART.icon;
-const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de: 'Blau' }, orange: { hex: '#f08a24', de: 'Orange' }, white: { hex: '#f2eee6', de: 'Weiss' } };
-const CORDER = ['red', 'blue', 'orange', 'white'];
+const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de: 'Blau' }, orange: { hex: '#f08a24', de: 'Orange' }, white: { hex: '#f2eee6', de: 'Weiss' }, green: { hex: '#3e9b4f', de: 'Grün' }, purple: { hex: '#8e5bc4', de: 'Violett' } };
+const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
+const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '4.0.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '4.1.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
-const BOTNAMES = ['Kapitän Kurt', 'Bäuerin Berta', 'Händler Hugo', 'Fischerin Frida', 'Schmied Sepp'];
+const BOTNAMES = ['Kapitän Kurt', 'Bäuerin Berta', 'Händler Hugo', 'Fischerin Frida', 'Schmied Sepp', 'Müllerin Mia'];
 const store = { get(k, d) { try { const v = localStorage.getItem('ir_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('ir_' + k, JSON.stringify(v)); } catch (e) { } } };
 
 const A = {
@@ -168,7 +169,7 @@ function renderHome() {
     <div class="frame home-frame">
       <h1 class="logo">Inselreich</h1>
       <div class="orn" aria-hidden="true"><span></span>${compass()}<span></span></div>
-      <p class="home-sub">Besiedle die Insel, handle mit Rohstoffen und baue dein Reich – mit 2 bis 4 Spielern, online oder an einem Gerät.</p>
+      <p class="home-sub">Besiedle die Insel, handle mit Rohstoffen und baue dein Reich – mit 2 bis 6 Spielern, online oder an einem Gerät.</p>
       <label class="field"><input id="nameIn" maxlength="18" placeholder="Dein Name …" value="${esc(A.name)}" aria-label="Dein Name">${I('quill')}</label>
       <h3 class="caps">Online spielen</h3>
       <div id="onlineBox"><p class="note">Verbinde …</p></div>
@@ -242,6 +243,7 @@ async function copyText(t, okMsg) {
 /* ---------- Optionen ---------- */
 const OPTS = [
   { g: 'Spielablauf', k: 'vp', t: 'Siegpunkte', d: 'Punkte zum Sieg (Standard 10)', ic: 'o_trophy', step: [5, 15] },
+  { g: 'Spielablauf', k: 'extraBuild', t: 'Extra-Bauphase', d: 'Nur bei 5–6 Spielern: Nach jedem Zug dürfen alle anderen kurz bauen', ic: 'b_house' },
   { g: 'Spielablauf', k: 'timer', t: 'Zug-Timer', d: 'Zeit pro Zug, danach endet er automatisch', ic: 'o_mount', vals: [0, 60, 90, 120], svg: 'hourglass' },
   { g: 'Fairness', k: 'fairBoard', t: 'Fairer Spielplan', d: 'Keine gleichen Zahlen nebeneinander, 6 und 8 nie benachbart', ic: 'o_mount' },
   { g: 'Fairness', k: 'fairDice', t: 'Faire Würfel', d: 'Würfe aus gemischtem Stapel aller 36 Kombinationen', ic: 'o_dice' },
@@ -254,9 +256,24 @@ function optIcon(o) {
   if (o.svg) return `<span class="oico svgico">${I(o.svg)}</span>`;
   return window.IMG2 && IMG2[o.ic] ? `<img src="${IMG2[o.ic]}" alt="" class="oico">` : '';
 }
-function optsHTML(o, editable) {
+const CHOICES = [
+  { k: 'mode', t: 'Spielmodus', items: [['island', 'Insel', 'Das klassische Spiel: besiedle die Insel', 'o_mount'], ['sea', 'Seefahrt', 'Mit Schiffen neue Inseln entdecken – kommt bald', 'o_ship', true]] },
+  { k: 'size', t: 'Inselgrösse', items: [['normal', 'Normal', '19 Landfelder · 2–4 Spieler', 'map'], ['big', 'Gross', '30 Landfelder · 2–6 Spieler · mehr Platz', 'map']] }
+];
+function miniMap(id) {
+  const L = G.LAYOUTS[id]; if (!L) return '';
+  const S3 = Math.sqrt(3), cols = ['#3f7d2c', '#9cc25a', '#e2b64a', '#b8643a', '#8c8c8c'], hx = [];
+  for (let q = -4; q <= 4; q++) for (let r = -5; r <= 5; r++) if (L.isLand(q, r)) hx.push([1.5 * q, S3 * (r + q / 2), cols[((q * 7 + r * 13) % 5 + 5) % 5]]);
+  const cx = (Math.min(...hx.map(h => h[0])) + Math.max(...hx.map(h => h[0]))) / 2, cy = (Math.min(...hx.map(h => h[1])) + Math.max(...hx.map(h => h[1]))) / 2;
+  const pts = (x, y) => [0, 1, 2, 3, 4, 5].map(k => `${(x + .92 * Math.cos(k * Math.PI / 3)).toFixed(2)},${(y + .92 * Math.sin(k * Math.PI / 3)).toFixed(2)}`).join(' ');
+  return `<svg viewBox="-7.5 -7.5 15 15" class="minimap" aria-hidden="true"><circle r="7.3" fill="#2f6f9a"/>${hx.map(([x, y, c]) => `<polygon points="${pts(x - cx, y - cy)}" fill="${c}" stroke="#2a1a10" stroke-width=".15"/>`).join('')}</svg>`;
+}
+function choiceHTML(o, editable) {
+  return `<div class="choices">${CHOICES.map(c => `<div class="chgroup"><h4 class="caps">${c.t}</h4><div class="chrow">${c.items.map(([v, label, desc, ic, soon]) => `<button class="chcard ${o[c.k] === v ? 'on' : ''}" data-optchoice="${c.k}" data-v="${v}" ${soon || !editable ? 'disabled' : ''} aria-pressed="${o[c.k] === v}"><span class="chimg">${ic === 'map' ? miniMap(v) : (window.IMG2 && IMG2[ic] ? `<img src="${IMG2[ic]}" alt="">` : '')}</span><b>${label}</b><small>${desc}</small>${soon ? '<span class="soon">bald</span>' : ''}</button>`).join('')}</div></div>`).join('')}</div>`;
+}
+function optsHTML(o, editable, noChoices) {
   const groups = [...new Set(OPTS.map(x => x.g))];
-  return groups.map(g => `<div class="ogroup"><h4 class="caps">${g}</h4><div class="opts">${OPTS.filter(x => x.g === g).map(x => {
+  return (noChoices ? '' : choiceHTML(o, editable)) + groups.map(g => `<div class="ogroup"><h4 class="caps">${g}</h4><div class="opts">${OPTS.filter(x => x.g === g).map(x => {
     let ctl;
     if (x.step) ctl = `<div class="stepper"><button data-optstep="${x.k}" data-d="-1" ${editable ? '' : 'disabled'} aria-label="weniger">−</button><b>${o[x.k]}</b><button data-optstep="${x.k}" data-d="1" ${editable ? '' : 'disabled'} aria-label="mehr">+</button></div>`;
     else if (x.vals) ctl = `<select data-opt="${x.k}" ${editable ? '' : 'disabled'} aria-label="${x.t}">${x.vals.map(v => `<option value="${v}" ${o[x.k] === v ? 'selected' : ''}>${!v ? 'aus' : v + ' s'}</option>`).join('')}</select>`;
@@ -265,10 +282,15 @@ function optsHTML(o, editable) {
   }).join('')}</div></div>`).join('');
 }
 function bindOpts(root, o, onChange) {
+  $$('[data-optchoice]', root).forEach(el => el.addEventListener('click', () => {
+    const k = el.dataset.optchoice; o[k] = el.dataset.v;
+    $$(`[data-optchoice="${k}"]`, root).forEach(x => { x.classList.toggle('on', x === el); x.setAttribute('aria-pressed', x === el); });
+    onChange(k);
+  }));
   $$('[data-opt]', root).forEach(el => {
     const k = el.dataset.opt;
-    if (el.tagName === 'SELECT') el.addEventListener('change', () => { o[k] = +el.value; onChange(); });
-    else el.addEventListener('click', () => { o[k] = !o[k]; el.classList.toggle('on', o[k]); el.setAttribute('aria-checked', o[k]); onChange(); });
+    if (el.tagName === 'SELECT') el.addEventListener('change', () => { o[k] = +el.value; onChange(k); });
+    else el.addEventListener('click', () => { o[k] = !o[k]; el.classList.toggle('on', o[k]); el.setAttribute('aria-checked', o[k]); onChange(k); });
   });
   $$('[data-optstep]', root).forEach(el => el.addEventListener('click', () => {
     const k = el.dataset.optstep, def = OPTS.find(x => x.k === k);
@@ -298,15 +320,16 @@ function renderLocalSetup() {
       <select data-lp="type" data-i="${i}" aria-label="Typ Spieler ${i + 1}">${TYPES.map(([v, l]) => `<option value="${v}" ${pl.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <div class="colors">${CORDER.map(c => `<button class="cdot ${pl.color === c ? 'sel' : ''}" style="background:${COLORS[c].hex}" data-act="lpColor" data-i="${i}" data-c="${c}" aria-label="Farbe ${COLORS[c].de}"></button>`).join('')}</div>
       <div class="ordbtns"><button class="sqbtn" data-act="lpMove" data-i="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="Nach oben">${I('up')}</button><button class="sqbtn" data-act="lpMove" data-i="${i}" data-d="1" ${i < n - 1 ? '' : 'disabled'} aria-label="Nach unten">${I('down')}</button><button class="sqbtn del" data-act="lpDel" data-i="${i}" ${n > 2 ? '' : 'disabled'} aria-label="Spieler entfernen">${I('trash')}</button></div>
-    </div>`).join('') + Array.from({ length: 4 - n }, (_, k) => `<div class="prow inactive">${meeple('', true)}<span class="ph">Spieler ${n + k + 1} – freier Platz</span>${k === 0 ? `<button class="btn" data-act="lpAdd">+ Spieler hinzufügen</button>` : '<span></span>'}</div>`).join('');
+    </div>`).join('') + Array.from({ length: Math.max(0, maxPlayers(cfg.opts) - n) }, (_, k) => `<div class="prow inactive">${meeple('', true)}<span class="ph">Spieler ${n + k + 1} – freier Platz</span>${k === 0 ? `<button class="btn" data-act="lpAdd">+ Spieler hinzufügen</button>` : '<span></span>'}</div>`).join('');
   el.innerHTML = `<div class="local-wrap">
     <aside class="local-art" aria-hidden="true">${window.IMG2 ? `<img src="${IMG2.landscape}" alt="">` : ''}</aside>
     <div class="local-main">
       <div class="ribbon"><h1>Lokales Spiel</h1><p>Mit Freunden an einem Gerät – oder gegen den Computer</p></div>
       <button class="btn back" data-act="home">${I('back')} Zurück</button>
+      <div class="frame parch" id="lchoice">${choiceHTML(cfg.opts, true)}</div>
       <div class="frame plist-frame">${rows}</div>
       <p class="note">Die Reihenfolge der Liste bestimmt die Sitzplätze. Wer im Spiel beginnt, wird zu Beginn ausgewürfelt. Mindestens ein Mensch muss mitspielen.</p>
-      <div class="frame parch"><div class="tabhead">Optionen</div><div id="lopts">${optsHTML(cfg.opts, true)}</div></div>
+      <div class="frame parch"><div class="tabhead">Optionen</div><div id="lopts">${optsHTML(cfg.opts, true, true)}</div></div>
       <div class="startrow"><button class="btn gold huge" data-act="startLocal">${window.IMG2 ? `<img src="${IMG2.o_swords}" alt="" class="swords">` : ''} Spiel starten</button></div>
     </div></div>`;
   const save = () => store.set('localCfg', cfg);
@@ -319,18 +342,20 @@ function renderLocalSetup() {
     });
   });
   bindOpts($('#lopts'), cfg.opts, save);
+  bindOpts($('#lchoice'), cfg.opts, k => { save(); if (k === 'size') renderLocalSetup(); });
 }
 function localAction(act, b) {
   const cfg = A.localCfg, P = cfg.players, i = +b.dataset.i;
   if (act === 'lpColor') { const c = b.dataset.c, j = P.findIndex(x => x.color === c); if (j >= 0 && j !== i) P[j].color = P[i].color; P[i].color = c; }
   if (act === 'lpMove') { const j = i + +b.dataset.d; if (j >= 0 && j < P.length) [P[i], P[j]] = [P[j], P[i]]; }
   if (act === 'lpDel' && P.length > 2) P.splice(i, 1);
-  if (act === 'lpAdd' && P.length < 4) { const used = new Set(P.map(x => x.color)); P.push({ name: BOTNAMES.find(nm => !P.some(x => x.name === nm)) || 'Spieler ' + (P.length + 1), color: CORDER.find(c => !used.has(c)), type: 'normal' }); }
+  if (act === 'lpAdd' && P.length < maxPlayers(cfg.opts)) { const used = new Set(P.map(x => x.color)); P.push({ name: BOTNAMES.find(nm => !P.some(x => x.name === nm)) || 'Spieler ' + (P.length + 1), color: CORDER.find(c => !used.has(c)), type: 'normal' }); }
   store.set('localCfg', cfg); renderLocalSetup();
 }
 function startLocal(cfgOverride) {
   const cfg = cfgOverride || A.localCfg;
   if (!cfg.players.some(s => s.type === 'human')) { toast('Mindestens ein Mensch muss mitspielen.', true); return; }
+  if (cfg.players.length > 4 && cfg.opts.size !== 'big') { cfg.opts.size = 'big'; toast('Für 5–6 Spieler wird die grosse Insel verwendet.'); }
   const players = cfg.players.map((s, i) => ({ id: 'local' + i, name: s.name, color: s.color, bot: s.type !== 'human', level: s.type === 'human' ? 'normal' : s.type }));
   A.mode = 'local'; A.gid = 'local-' + Date.now();
   startGame(G.createGame(players, cfg.opts, (Math.random() * 4294967295) >>> 0));
@@ -401,7 +426,7 @@ async function openGame(id) {
       joinedChecked = true;
       if (!list.some(j => j.id === Net.uid)) {
         const taken = new Set(list.map(j => j.color).concat(JSON.parse(A.game.bots || '[]').map(b => b.color)));
-        if (list.length + JSON.parse(A.game.bots || '[]').length >= 4) { toast('Diese Partie ist voll.', true); return; }
+        if (list.length + JSON.parse(A.game.bots || '[]').length >= maxPlayers(JSON.parse(A.game.opts || '{}'))) { toast('Diese Partie ist voll.', true); return; }
         Net.join(id, { name: A.name, color: CORDER.find(c => !taken.has(c)) || 'red', ready: false }).catch(e => noRights(e));
       }
     }
@@ -432,19 +457,19 @@ function renderLobbyBody() {
   const colorsUsed = seats.map(s => s.color);
   const dup = colorsUsed.length !== new Set(colorsUsed).size;
   const allReady = A.joins.every(j => j.ready || j.id === g.host);
-  const canStart = host && seats.length >= 2 && seats.length <= 4 && !dup && allReady;
+  const canStart = host && seats.length >= 2 && seats.length <= maxPlayers(opts) && !dup && allReady;
   const focus = document.activeElement && document.activeElement.id;
   card.innerHTML = `
     <div class="lobby-head"><h1 class="lobbytitle">Warteraum</h1><button class="btn ghost" data-act="leaveLobby">${I('home')} Verlassen</button></div>
     ${inviteHTML(A.gid)}
-    <h3 class="caps">Spieler (${seats.length}/4)</h3>
+    <h3 class="caps">Spieler (${seats.length}/${maxPlayers(opts)})</h3>
     <div class="seats">${seats.map(s => `<div class="seat">
        <svg class="sw" viewBox="-10 -10 20 20" style="color:${COLORS[s.color] ? COLORS[s.color].hex : '#999'}"><use href="#i-house" x="-10" y="-10" width="20" height="20"/></svg>
        <span class="nm">${esc(s.name)} ${s.me ? '<span class="tag">du</span>' : ''}</span>
        <span>${s.host ? '<span class="tag">Gastgeber</span>' : s.bot ? '<span class="tag">Computer</span>' : s.ready ? '<span class="tag ok">bereit</span>' : '<span class="tag">wartet</span>'}</span>
        ${s.bot && host ? `<button class="btn ghost" data-act="rmBot" data-i="${s.i}" aria-label="Computer entfernen">✕</button>` : '<span></span>'}
      </div>`).join('')}
-     ${host && seats.length < 4 ? `<button class="btn" data-act="addBot">+ Computer-Gegner hinzufügen</button>` : ''}</div>
+     ${host && seats.length < maxPlayers(opts) ? `<button class="btn" data-act="addBot">+ Computer-Gegner hinzufügen</button>` : ''}</div>
     ${me ? `<div class="home-panel"><div class="row"><input id="lname" value="${esc(me.name)}" maxlength="18" aria-label="Dein Name"><div class="colors">${CORDER.map(c => `<button class="cdot ${me.color === c ? 'sel' : ''}" style="background:${COLORS[c].hex}" data-act="pickColor" data-c="${c}" ${taken.has(c) ? 'disabled' : ''} aria-label="${COLORS[c].de}"></button>`).join('')}</div>
       ${host ? '' : `<button class="btn ${me.ready ? '' : 'primary'}" data-act="toggleReady">${me.ready ? 'Doch nicht bereit' : 'Ich bin bereit'}</button>`}</div></div>` : '<p class="note">Trete bei …</p>'}
     <h3 style="color:var(--gold2)">Optionen ${host ? '' : '<span class="note">(stellt der Gastgeber ein)</span>'}</h3>
@@ -455,7 +480,8 @@ function renderLobbyBody() {
 }
 function startOnline() {
   const g = A.game, bots = JSON.parse(g.bots || '[]'), opts = Object.assign(G.defaultOpts(), JSON.parse(g.opts || '{}'));
-  const players = A.joins.map(j => ({ id: j.id, name: j.name, color: j.color, bot: false })).concat(bots.map((b, i) => ({ id: 'bot' + i, name: b.name, color: b.color, bot: true }))).slice(0, 4);
+  const players = A.joins.map(j => ({ id: j.id, name: j.name, color: j.color, bot: false })).concat(bots.map((b, i) => ({ id: 'bot' + i, name: b.name, color: b.color, bot: true }))).slice(0, maxPlayers(opts));
+  if (players.length > 4) opts.size = 'big';
   const s = G.createGame(players, opts, (Math.random() * 4294967295) >>> 0);
   Net.pushState(A.gid, s, 'play').catch(e => toast('Start fehlgeschlagen: ' + esc(e.code || e.message), true));
 }
@@ -498,6 +524,7 @@ function startGame(s, fromNet) {
   if (Music.on) Music.start();
   A.S = s; A.lastEv = s.evN; A.build = null; A.sel = null; A.userModal = null; A.resp = A.resp || {}; A.coverFor = null; A.shownCover = null;
   A.lastHuman = undefined; A.cam = { k: 1, x: 0, y: 0 };
+  G.useLayout(s.layout); const bx = GEO.box; Object.assign(BASE, { x: bx.x0, y: bx.y0, w: bx.x1 - bx.x0, h: bx.y1 - bx.y0 });
   show('game'); buildGameDOM(); applyCam();
   document.body.classList.toggle('xmas', !!s.opts.xmas); snow(!!s.opts.xmas);
   A.me = mySeat();
@@ -510,10 +537,11 @@ function startGame(s, fromNet) {
 }
 
 function setState(ns, local) {
+  G.useLayout(ns.layout);
   const prev = A.S; A.S = ns;
   if (local && A.mode === 'online') Net.pushState(A.gid, ns).catch(e => toast('Speichern fehlgeschlagen (' + esc(e.code || '') + '). Hast du Schreibrechte?', true));
   if (prev && prev.trade && (!ns.trade || ns.trade.id !== prev.trade.id)) { A.myResp = {}; if (A.userModal === 'respond') A.userModal = null; }
-  if (ns.phase !== 'turn' || ns.turn.mode !== 'main' || G.actor(ns) !== A.me) { if (A.build && !(ns.turn && ns.turn.mode === 'roadBuilding')) A.build = null; }
+  if (ns.phase !== 'turn' || (ns.turn.mode !== 'main' && ns.turn.mode !== 'sbp') || G.actor(ns) !== A.me) { if (A.build && !(ns.turn && ns.turn.mode === 'roadBuilding')) A.build = null; }
   A.sel = null;
   if (!(ns.phase === 'turn' && ns.turn.mode === 'steal')) A.stealVictim = null;
   A.me = mySeat();
@@ -648,11 +676,12 @@ function avatar(i) {
 function renderPlayers() {
   const s = A.S, a = G.actor(s);
   const order = s.turnOrder.length ? s.turnOrder : s.players.map((_, i) => i);
+  $('#plist').className = 'plist n' + s.players.length;
   $('#plist').innerHTML = order.map(i => {
     const p = s.players[i];
     const vp = G.vpOf(s, i, i === A.me || s.phase === 'end');
     const cards = G.total(p.res), devs = p.dev.length;
-    return `<div class="pchip ${a === i && s.phase !== 'end' ? 'active' : ''}" style="--pc:${pcolor(i)}" id="pc${i}">
+    return `<div class="pchip ${a === i && s.phase !== 'end' ? 'active' : ''} ${s.turn && s.turn.mode === 'sbp' && s.cur === i ? 'wasturn' : ''}" style="--pc:${pcolor(i)}" id="pc${i}">
       ${avatar(i)}
       <div class="pinfo"><span class="nm">${esc(p.name)}${i === A.me ? ' <small>(du)</small>' : ''}</span>
       <span class="st"><span title="Rohstoffkarten">${I('rcards', 's')}${cards}</span><span title="Entwicklungskarten">${I('devc', 's')}${devs}</span><span title="Gespielte Ritter">${I('knight', 's')}${p.knights}</span><span title="Längste Strasse">${I('road', 's')}${p.roadLen}</span></span></div>
@@ -683,6 +712,7 @@ function promptText() {
   if (m === 'discard') { const d = s.turn.discard[0]; return d.p === me ? `Die 7! Gib ${d.n} Karten ab` : `Die 7! ${who(d.p)} gibt Karten ab …`; }
   if (m === 'robber') return mine ? 'Versetze den Räuber auf ein Feld' : `${who(a)} versetzt den Räuber …`;
   if (m === 'steal') return mine ? 'Wähle, wen du beraubst' : `${who(a)} wählt ein Opfer …`;
+  if (m === 'sbp') return mine ? (A.build ? { road: 'Wähle einen Platz für die Strasse', settlement: 'Wähle einen Platz für die Siedlung', city: 'Welche Siedlung wird zur Stadt?' }[A.build] : 'Extra-Bauphase: Du darfst jetzt bauen (nicht handeln)') : `Extra-Bauphase: ${who(a)} darf bauen …`;
   if (m === 'roadBuilding') return mine ? `Strassenbau: noch ${s.turn.freeRoads} Gratis-Strasse${s.turn.freeRoads > 1 ? 'n' : ''}` : `${who(a)} baut Strassen …`;
   if (!mine) return `${who(a)} ist am Zug`;
   if (!s.turn.rolled) return 'Du bist dran – würfle!';
@@ -708,11 +738,11 @@ function renderDock() {
   const dk = Object.keys(groups);
   if (dk.length) h += `<span class="sep"></span>` + dk.map(t => `<button class="dcard ${t === 'vp' ? 'vpc' : ''} ${groups[t].fresh === groups[t].n ? 'new' : ''}" data-act="dev" data-t="${t}" title="${DEV_DE[t]}">${t === 'vp' ? '' : I(t)}<span class="lb">${DEV_DE[t]}</span>${groups[t].n > 1 ? `<span class="n">${groups[t].n}</span>` : ''}</button>`).join('');
   $('#hand').innerHTML = h;
-  const mine = canAct(), main = mine && s.phase === 'turn' && s.turn.mode === 'main', rolled = main && s.turn.rolled;
+  const mine = canAct(), main = mine && s.phase === 'turn' && s.turn.mode === 'main', sbp = mine && s.phase === 'turn' && s.turn.mode === 'sbp', rolled = (main && s.turn.rolled) || sbp;
   const can = c => G.canPay(p.res, c);
   const J = window.IMG2, bi = (k, fb) => J && J[k] ? `<img src="${J[k]}" alt="" class="bico">` : I(fb);
   const dice = J ? `<img src="${IMG.dice}" alt="" class="dico">` : I('dice');
-  const primary = !main ? `<button class="bigbtn" disabled>${dice}<span>Warten …</span></button>`
+  const primary = sbp ? `<button class="bigbtn pulse" data-act="sbpDone">${dice}<span>Fertig gebaut</span></button>` : !main ? `<button class="bigbtn" disabled>${dice}<span>Warten …</span></button>`
     : !s.turn.rolled ? `<button class="bigbtn pulse" data-act="roll">${dice}<span>Würfeln</span></button>`
       : `<button class="bigbtn" data-act="endTurn">${dice}<span>Zug beenden</span></button>`;
   let acts = '';
@@ -727,7 +757,7 @@ function renderDock() {
   if (!rolled) A.bmenu = false;
   const bLabel = { road: 'Strasse', settlement: 'Siedlung', city: 'Stadt' }[A.build] || 'Bauen';
   acts += `<button class="abtn bmtog ${A.build ? 'on' : ''} ${A.bmenu ? 'open' : ''}" data-act="bmenu" aria-expanded="${A.bmenu ? 'true' : 'false'}" ${rolled ? '' : 'disabled'}>${bi('b_house', 'house')}<span>${bLabel}</span></button><div class="bmenu ${A.bmenu ? 'open' : ''}" id="bmenu"><div class="bmhead">Was möchtest du bauen?</div>${bOpts}</div>`;
-  acts += `<button class="abtn" data-act="trade" ${rolled ? '' : 'disabled'}>${I('trade')}<span>Handel</span></button>`;
+  acts += `<button class="abtn" data-act="trade" ${rolled && !sbp ? '' : 'disabled'}>${I('trade')}<span>Handel</span></button>`;
   $('#actions').innerHTML = acts + primary;
 }
 
@@ -894,6 +924,7 @@ function helpHTML() {
   return `<div class="help"><h2>So spielt man</h2>
   <p>Ziel: Als Erste oder Erster <b>${A.S ? A.S.opts.vp : 10} Siegpunkte</b> im eigenen Zug erreichen.</p>
   <h4>Ablauf</h4><ul><li>Zu Beginn wird die Reihenfolge ausgewürfelt (höchste Zahl beginnt).</li><li>Gründung: Jeder setzt eine Siedlung mit Strasse, dann in umgekehrter Reihenfolge eine zweite. Für jede Startsiedlung gibt es sofort je 1 Rohstoff pro angrenzendem Landfeld.</li><li>Im Zug: würfeln → alle mit Siedlungen an Feldern dieser Zahl erhalten Rohstoffe (Stadt = 2) → handeln und bauen → Zug beenden.</li></ul>
+  <h4>Inselgrösse</h4><ul><li><b>Normal:</b> 19 Landfelder, 2–4 Spieler.</li><li><b>Gross:</b> 30 Landfelder, 2–6 Spieler, mehr Rohstoffe (je 24) und 34 Entwicklungskarten. Mehr Platz zum Ausbreiten.</li><li><b>Extra-Bauphase</b> (bei 5–6 Spielern): Nach jedem Zug dürfen alle anderen der Reihe nach bauen oder Karten kaufen – aber nicht handeln und keine Karten ausspielen. Mit „Fertig gebaut“ ist der Nächste dran.</li></ul>
   <h4>Baukosten</h4>
   <div class="costrow"><span>Strasse (0 P.)</span>${miniRes(COST.road)}</div><div class="costrow"><span>Siedlung (1 P.)</span>${miniRes(COST.settlement)}</div><div class="costrow"><span>Stadt (2 P.)</span>${miniRes(COST.city)}</div><div class="costrow"><span>Entwicklungskarte</span>${miniRes(COST.dev)}</div>
   <h4>Wichtige Regeln</h4><ul><li><b>Abstandsregel:</b> Zwischen zwei Siedlungen müssen mindestens zwei Wege liegen.</li><li>Siedlungen brauchen eine eigene Strasse als Anschluss; fremde Siedlungen unterbrechen Strassen.</li><li><b>Die 7:</b> Wer mehr als 7 Karten hat, gibt die Hälfte ab (abgerundet). Dann wird der Räuber versetzt: Das Feld bringt nichts mehr, und du raubst einem Nachbarn eine Karte.</li><li><b>Handel:</b> Nur mit dem Spieler am Zug. Bank 4:1, Hafen 3:1, Spezialhafen 2:1 (nur dessen Rohstoff).</li><li><b>Entwicklungskarten:</b> 1 pro Zug ausspielen, nicht im selben Zug wie gekauft (Ausnahme: Siegpunkt zum Sieg).</li><li><b>Längste Handelsstrasse</b> (ab 5) und <b>Grösste Rittermacht</b> (ab 3 Rittern): je 2 Punkte, wechseln, wenn jemand mehr hat.</li><li>Vorrat knapp: Reicht ein Rohstoff nicht für alle, bekommt niemand davon.</li></ul>
@@ -1027,6 +1058,7 @@ document.addEventListener('click', e => {
     case 'endRB': dispatch({ type: 'endRoadBuilding' }); break;
     case 'bmenu': A.bmenu = !A.bmenu; { const m = $('#bmenu'); if (m) m.classList.toggle('open', A.bmenu); b.classList.toggle('open', A.bmenu); b.setAttribute('aria-expanded', A.bmenu ? 'true' : 'false'); } break;
     case 'build': A.bmenu = false; A.build = A.build === b.dataset.k ? null : b.dataset.k; A.sel = null; render(); break;
+    case 'sbpDone': A.bmenu = false; A.build = null; dispatch({ type: 'sbpDone' }); break;
     case 'buyDev': A.bmenu = false; { const m = $('#bmenu'); if (m) m.classList.remove('open'); } dispatch({ type: 'buyDev' }); break;
     case 'cancelSel': A.sel = null; renderHighlights(); renderConfirm(); break;
     case 'confirmSel': confirmSel(); break;
@@ -1309,7 +1341,11 @@ function botRunner() {
 function scheduleBots() {
   clearTimeout(A.botTimer);
   const s = A.S; if (!s || s.phase === 'end' || A.introRunning || A.screen !== 'game') return;
-  const a = G.actor(s); if (a === null || a === undefined || !s.players[a].bot) return;
+  const a = G.actor(s); if (a === null || a === undefined) return;
+  if (!s.players[a].bot) { // Extra-Bauphase: wer nicht reagiert, wird nach 30 s übersprungen (macht der Gastgeber)
+    if (s.turn && s.turn.mode === 'sbp' && A.mode === 'online' && botRunner()) A.botTimer = setTimeout(() => { if (A.S === s) { try { setState(G.apply(s, a, { type: 'sbpDone' }, Date.now()), true); } catch (e) { } } }, Math.max(1000, (s.turn.deadline || 0) - Date.now() + 1500));
+    return;
+  }
   A.lastActive = Date.now();
   const delay = s.phase === 'setup' || s.phase === 'order' ? 900 : 650 + Math.random() * 500;
   const tick = () => {
@@ -1334,6 +1370,7 @@ function forceMove() {
   let a;
   if (s.turn.mode === 'main') a = s.turn.rolled ? { type: 'endTurn' } : { type: 'roll' };
   else if (s.turn.mode === 'roadBuilding') a = { type: 'endRoadBuilding' };
+  else if (s.turn.mode === 'sbp') a = { type: 'sbpDone' };
   else a = BOT.act(s, me);
   toast('Zeit abgelaufen!', true); A.form = null; A.userModal = null; A.build = null; dispatch(a);
 }
