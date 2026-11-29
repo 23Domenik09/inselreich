@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.1.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.2.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;

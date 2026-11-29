@@ -19,7 +19,7 @@ if len(sys.argv) > 1 and sys.argv[1] != '-':
 if len(sys.argv) > 2:
     p = Image.open(sys.argv[2]).convert('RGB'); W, H = p.size; imgs = []
     for k in range(2):
-        half = p.crop((k * W // 2, 0, (k + 1) * W // 2, H)); hw, hh = half.size
+        half = p.crop((k * W // 2, 0, (k + 1) * W // 2, int(H * 0.78))); hw, hh = half.size
         tw = int(hh * 96 / 121); tw = min(tw, hw); half = half.crop(((hw - tw) // 2, 0, (hw + tw) // 2, hh)).resize((192, 242), Image.LANCZOS)
         imgs.append(webp(half, 86))
     s = (R / 'src/img-extra.js').read_text()
