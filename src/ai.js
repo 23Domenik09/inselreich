@@ -27,44 +27,60 @@
     if (s.devDeck.length) g.push({ kind: 'dev', cost: COST.dev, w: settles.length ? 4 : 6 });
     if (!settles.length && G.countPieces(s, p, 'road') < 15 && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 7 });
     else if (G.countPieces(s, p, 'road') < 15 && s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 3 });
-    if (s.ships && G.countPieces(s, p, 'ship') < 15 && shipTarget(s, p) !== null) g.push({ kind: 'ship', cost: G.costOf(s, 'ship'), w: settles.length ? (s.board.terrain.includes('fog') ? (G.countPieces(s, p, 'ship') < 3 ? 9.5 : 8) : 3.5) : 7.5 });
+    if (s.fleet && G.countPieces(s, p, 'ship') < (lvl(s, p) === 'hard' ? 2 : 1) && G.countPieces(s, p, 'settlement') < 5 && shipTarget(s, p) !== null) {
+      const viaRoad = settles.some(v => GEO.V[v].edges.some(e => s.roads[e] === p));
+      g.push({ kind: 'ship', cost: G.costOf(s, 'ship'), w: viaRoad ? (s.board.terrain.includes('fog') ? 8.5 : 5) : 9.5 });
+    }
     return g.sort((a, b) => b.w - a.w);
   }
-  // Seefahrt: Schiff in Richtung der lohnendsten freien Küste (neue Insel / Nebel)
-  function shipTarget(s, p) { G.useLayout(s.layout);
-    if (!s.ships) return null;
-    const legal = G.legalShips(s, p); if (!legal.length) return null;
+  // Seefahrt: Wert jedes Meerfeldes als Anlegestelle (freie Küstenplätze, neue Inseln, Nebel)
+  function seaValues(s, p) {
+    const have = new Set(); for (const v in s.bld) if (s.bld[v].p === p) GEO.V[v].hexes.forEach(h => have.add(GEO.H[h].isl));
     const val = {};
-    const me = s.players[p];
     for (let v = 0; v < GEO.V.length; v++) {
       const V = GEO.V[v];
-      if (s.bld[v] || V.adj.some(a => s.bld[a])) continue;
-      let sc = 0;
-      if (V.hexes.some(h => G.isLandHex(s, h))) {
-        sc = G.vertexScore(s, v, p);
-        if (V.hexes.some(h => GEO.H[h].isl > 0 && !(me.disc || []).includes(GEO.H[h].isl))) sc += 6;
-        if (V.hexes.every(h => GEO.H[h].home)) sc = 0; // Heimatinsel erreicht man mit Strassen
-      }
-      if ((V.all || []).some(h => s.board.terrain[h] === 'fog')) sc += 7;
-      if (sc > 0) val[v] = sc;
+      if (s.bld[v] || V.adj.some(a => s.bld[a]) || !V.hexes.some(h => G.isLandHex(s, h))) continue;
+      const isl = GEO.H[V.hexes[0]].isl, sc = G.vertexScore(s, v, p) + (have.has(isl) ? -3 : 4);
+      if (sc <= 0) continue;
+      for (const h of (V.all || [])) if (s.board.terrain[h] === 'sea') val[h] = Math.max(val[h] || 0, sc);
     }
-    const goals = Object.keys(val).map(Number); if (!goals.length) return null;
-    const passable = e => { const E = GEO.E[e], hs = E.hexes; return s.roads[e] === undefined && (s.ships[e] === undefined || s.ships[e] === p) && hs.some(h => s.board.terrain[h] === 'sea' || s.board.terrain[h] === 'fog') && !hs.every(h => G.isLandHex(s, h)); };
-    // Mehrfach-Breitensuche: Entfernung jeder Kreuzung zum besten Ziel (Wert / (Schritte + 1))
-    const best = {}; let frontier = goals.map(v => { best[v] = val[v]; return [v, val[v], 0]; });
-    while (frontier.length) {
-      const nx = [];
-      for (const [v, gv, d] of frontier) for (const e of GEO.V[v].edges) {
-        if (!passable(e)) continue;
-        const o = GEO.E[e].a === v ? GEO.E[e].b : GEO.E[e].a, sc = gv / (d + 2);
-        if (d < 12 && (best[o] === undefined || sc > best[o])) { best[o] = sc; nx.push([o, gv, d + 1]); }
-      }
-      frontier = nx;
-    }
-    let bestE = null, bs = 0;
-    for (const e of legal) { const E = GEO.E[e]; const sc = Math.max(best[E.a] || 0, best[E.b] || 0) + (E.hexes.some(h => s.board.terrain[h] === 'fog') ? 8 : 0); if (sc > bs) { bs = sc; bestE = e; } }
-    return bestE;
+    GEO.H.forEach((x, h) => { if (s.board.terrain[h] === 'sea' && x.nb.some(n => s.board.terrain[n] === 'fog')) val[h] = Math.max(val[h] || 0, 9); });
+    return val;
   }
+  // Für jedes Meerfeld: bester erreichbarer Anlegewert, abgeschwächt mit der Entfernung
+  function seaPull(s, p) {
+    const val = seaValues(s, p), best = {};
+    for (const t in val) {
+      const d = { [t]: 0 }, q = [+t];
+      while (q.length) {
+        const h = q.shift(), sc = val[t] / (d[h] / 3 + 1);
+        if (!(best[h] >= sc)) best[h] = sc;
+        if (d[h] >= 12) continue;
+        for (const n of GEO.H[h].nb) if (d[n] === undefined && s.board.terrain[n] === 'sea') { d[n] = d[h] + 1; q.push(n); }
+      }
+    }
+    return best;
+  }
+  function shipTarget(s, p) { G.useLayout(s.layout);
+    if (!s.fleet) return null;
+    const spots = G.shipBuildSpots(s, p); if (!spots.length) return null;
+    const pull = seaPull(s, p);
+    let bh = null, bs = 3;
+    for (const h of spots) { const own = GEO.H[h].v.some(v => v !== undefined && !s.bld[v] && G.landingShip(s, p, v) < 0 && GEO.V[v].hexes.some(x => G.isLandHex(s, x))); const sc = (pull[h] || 0) - (own ? 2.5 : 0); if (sc > bs) { bs = sc; bh = h; } }
+    return bh;
+  }
+  function shipMove(s, p) {
+    if (!s.fleet) return null;
+    const pull = seaPull(s, p);
+    for (const b of s.fleet) {
+      if (b.p !== p) continue;
+      const reach = G.shipReach(s, b.id); let bt = null, bs = (pull[b.h] || 0) + 0.01;
+      for (const h in reach) if ((pull[h] || 0) > bs) { bs = pull[h]; bt = +h; }
+      if (bt !== null) return { type: 'moveShip', id: b.id, to: bt };
+    }
+    return null;
+  }
+  const settleScore = (s, v, p) => G.vertexScore(s, v, p) + (s.fleet && G.landingShip(s, p, v) >= 0 && !GEO.V[v].edges.some(e => s.roads[e] === p) ? 3 : 0);
 
   // Strasse, die Richtung bester freier Kreuzung führt (BFS bis Tiefe 3)
   function roadTarget(s, p) { G.useLayout(s.layout);
@@ -124,11 +140,6 @@
     }
     if (t.mode === 'robber') {
       if (L === 'easy') { const opts = G.robberTargets(s, p).filter(h => !GEO.H[h].v.some(v => s.bld[v] && s.bld[v].p === p)); const l = opts.length ? opts : G.robberTargets(s, p); return { type: 'moveRobber', h: l[Math.floor(Math.random() * l.length)] }; }
-      if (s.ships && L !== 'easy') {
-        let lead = -1, lv = -1; s.players.forEach((o, i) => { if (i !== p) { const v = G.vpOf(s, i); if (v > lv) { lv = v; lead = i; } } });
-        const tg = G.robberTargets(s, p).filter(h => s.board.terrain[h] === 'sea' && G.stealTargets(s, p, h).includes(lead));
-        if (tg.length && Math.random() < 0.35) return { type: 'moveRobber', h: tg[0] };
-      }
       return { type: 'moveRobber', h: chooseRobber(s, p) };
     }
     if (t.mode === 'steal') {
@@ -144,10 +155,10 @@
       for (const g of goals(s, p)) {
         if (!G.canPay(me.res, g.cost)) continue;
         if (g.kind === 'city' && G.legalCities(s, p).length) return { type: 'buildCity', v: G.legalCities(s, p).sort((a, b) => G.vertexScore(s, b) - G.vertexScore(s, a))[0] };
-        if (g.kind === 'settlement') { const l = G.legalSettlements(s, p, false); if (l.length) return { type: 'buildSettlement', v: l.sort((a, b) => G.vertexScore(s, b, p) - G.vertexScore(s, a, p))[0] }; }
+        if (g.kind === 'settlement') { const l = G.legalSettlements(s, p, false); if (l.length) return { type: 'buildSettlement', v: l.sort((a, b) => settleScore(s, b, p) - settleScore(s, a, p))[0] }; }
         if (g.kind === 'dev' && s.devDeck.length) return { type: 'buyDev' };
         if (g.kind === 'road') { const e = roadTarget(s, p); if (e !== null) return { type: 'buildRoad', e }; }
-        if (g.kind === 'ship') { const e = shipTarget(s, p); if (e !== null) return { type: 'buildShip', e }; }
+        if (g.kind === 'ship') { const h = shipTarget(s, p); if (h !== null) return { type: 'buildShip', h }; }
       }
       return { type: 'sbpDone' };
     }
@@ -156,7 +167,7 @@
     if (L === 'easy' && t.rolled && !t.lazy && Math.random() < 0.35) return { type: 'endTurn' }; // leichter Gegner lässt Chancen liegen
     if (!t.devPlayed && playable.length && (L !== 'easy' || Math.random() < 0.4)) {
       const hasK = playable.some(d => d.t === 'knight');
-      const robberOnMe = GEO.H[s.board.robber].v.some(v => s.bld[v] && s.bld[v].p === p);
+      const robberOnMe = s.board.robber >= 0 && GEO.H[s.board.robber].v.some(v => s.bld[v] && s.bld[v].p === p);
       const armyClose = (L === 'hard' ? me.knights >= 1 : me.knights >= 2) && (s.army === null || (s.army !== p && me.knights + 1 > s.players[s.army].knights));
       if (hasK && !t.rolled && (robberOnMe || armyClose)) return { type: 'playDev', t: 'knight' };
       if (t.rolled) {
@@ -178,6 +189,7 @@
       }
     }
     if (!t.rolled) return { type: 'roll' };
+    if (L !== 'easy' || Math.random() < 0.7) { const mv = shipMove(s, p); if (mv) return mv; }
     const gs = goals(s, p);
     for (const g of gs) {
       if (G.canPay(me.res, g.cost)) {
@@ -186,12 +198,12 @@
           return { type: 'buildCity', v: c };
         }
         if (g.kind === 'settlement') {
-          const v = G.legalSettlements(s, p, false).sort((a, b) => G.vertexScore(s, b, p) - G.vertexScore(s, a, p))[0];
+          const v = G.legalSettlements(s, p, false).sort((a, b) => settleScore(s, b, p) - settleScore(s, a, p))[0];
           return { type: 'buildSettlement', v };
         }
         if (g.kind === 'dev') return { type: 'buyDev' };
         if (g.kind === 'road') { const e = roadTarget(s, p); if (e !== null) return { type: 'buildRoad', e }; }
-        if (g.kind === 'ship') { const e = shipTarget(s, p); if (e !== null) return { type: 'buildShip', e }; }
+        if (g.kind === 'ship') { const h = shipTarget(s, p); if (h !== null) return { type: 'buildShip', h }; }
       }
     }
     // Bankhandel Richtung wichtigstem Ziel

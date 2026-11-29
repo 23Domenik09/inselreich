@@ -4,10 +4,10 @@ from playwright.async_api import async_playwright
 R = pathlib.Path(__file__).resolve().parent.parent
 URL = (R / 'dist' / 'index.html').as_uri()
 SECS = int(sys.argv[1]) if len(sys.argv) > 1 else 40
-SCEN = sys.argv[2] if len(sys.argv) > 2 else 'ufer'
+SCEN = sys.argv[2] if len(sys.argv) > 2 else 'inseln'
 SIZES = sys.argv[3:] or ['375x812', '1440x900']
 CFG = {'players': [{'name': 'Testerin', 'color': 'red', 'type': 'human'}] + [{'name': n, 'color': c, 'type': t} for n, c, t in  [('Kapitän Kurt', 'blue', 'normal'), ('Bäuerin Berta', 'orange', 'hard'), ('Händler Hugo', 'white', 'hard'), ]],
-       'opts': {'vp': 13, 'size': 'normal', 'mode': 'sea', 'scen': SCEN, 'fairBoard': True, 'tips': True}}
+       'opts': {'vp': 11, 'size': 'normal', 'mode': 'sea', 'scen': SCEN, 'fairBoard': True, 'tips': True}}
 INIT = "try{localStorage.setItem('ir_introSeen','1');localStorage.setItem('ir_music','false');localStorage.setItem('ir_localCfg', %s);}catch(e){}" % json.dumps(json.dumps(CFG))
 async def run(b, size):
     w, h = map(int, size.split('x'))
@@ -31,7 +31,7 @@ async def run(b, size):
         if t in (15, SECS // 2): await pg.screenshot(path=f'shots/sea_' + SCEN + '_' + f'{size}_game{t}.png')
         if st['ph'] == 'end': break
     await pg.screenshot(path=f'shots/sea_' + SCEN + '_' + f'{size}_last.png')
-    info = await pg.evaluate("({turn:__A.S.turnNo, ph:__A.S.phase, blds:Object.keys(__A.S.bld).length, ships:Object.keys(__A.S.ships||{}).length, fog:__A.S.board.terrain.filter(t=>t==='fog').length})")
+    info = await pg.evaluate("({turn:__A.S.turnNo, ph:__A.S.phase, blds:Object.keys(__A.S.bld).length, ships:(__A.S.fleet||[]).length, pir:__A.S.board.pirate, fog:__A.S.board.terrain.filter(t=>t==='fog').length})")
     await ctx.close()
     return size, info0, info, sbp, over, errs[:5]
 async def main():
