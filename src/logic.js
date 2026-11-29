@@ -26,7 +26,9 @@
     mercy: { t: 'Gnädiger Räuber', d: 'Der Räuber stiehlt diese Runde nichts – versetzt wird er trotzdem, und bei einer 7 wird weiterhin abgeworfen.' },
     neighbor: { t: 'Grosszügiger Nachbar', d: 'Wer am wenigsten Siegpunkte hat, erhält sofort 1 Rohstoff – den, von dem er am wenigsten besitzt.' },
     tax: { t: 'Steuereintreiber', d: 'Wer mehr als 7 Karten hat, gibt sofort 1 zufällige Karte an die Bank ab.' },
-    festival: { t: 'Volksfest', d: 'Alle feiern: Jeder erhält sofort 1 Rohstoff von einem Feld, an dem er baut.' }
+    festival: { t: 'Volksfest', d: 'Alle feiern: Jeder erhält sofort 1 Rohstoff von einem Feld, an dem er baut.' },
+    calm: { t: 'Ruhige See', d: 'Spiegelglattes Meer: Schiffe kosten diese Runde nur 1 Holz (keine Wolle).', sea: true },
+    pirate: { t: 'Piratenalarm', d: 'Das Piratenschiff segelt bis zu 2 Felder weiter – rauben darf es dabei nicht.', sea: true }
   };
 
   /* ---------- Zufall ---------- */
@@ -326,7 +328,7 @@
         id: p.id, name: p.name, color: p.color, bot: !!p.bot, level: p.level || 'normal', seat: i,
         res: zero(), dev: [], knights: 0, roadLen: 0, disc: []
       })),
-      bld: {}, roads: {}, ships: {},
+      bld: {}, roads: {}, ships: LAYOUTS[layout].sea ? {} : undefined,
       bank: { wood: M.bank, brick: M.bank, wool: M.bank, grain: M.bank, ore: M.bank },
       devDeck: [], phase: 'order',
       order: { buckets: [players.map((_, i) => i)], pending: players.map((_, i) => i), rolls: {}, hist: {} },
@@ -821,7 +823,7 @@
       if (extraBuild(s)) {
         const i = s.turnOrder.indexOf(p), o = s.turnOrder;
         const q = o.slice(i + 1).concat(o.slice(0, i));
-        s.turn = { rolled: true, dice: null, devPlayed: true, mode: 'sbp', sbp: q, deadline: (now || 0) + 30000 };
+        s.turn = { rolled: true, dice: null, devPlayed: true, mode: 'sbp', sbp: q, deadline: (now || 0) + 20000 };
         log(s, 'Extra-Bauphase: Alle anderen dürfen jetzt der Reihe nach bauen.');
         event(s, { k: 'sbp', p: q[0] });
         return;
@@ -830,7 +832,7 @@
     },
     sbpDone(s, p, a, now) {
       if (s.phase !== 'turn' || s.turn.mode !== 'sbp') err('Jetzt nicht möglich.');
-      s.turn.sbp.shift(); s.turn.deadline = (now || 0) + 30000;
+      s.turn.sbp.shift(); s.turn.deadline = (now || 0) + 20000;
       if (!s.turn.sbp.length) advanceTurn(s, s.cur);
       else event(s, { k: 'sbp', p: s.turn.sbp[0] });
     }
@@ -854,7 +856,7 @@
     const lv = +s.opts.events || 0; if (!lv) return;
     s.round = (s.round || 0) + 1;
     if (lv === 1 && rnd(s) >= 1 / 3) return;
-    if (!s.evDeck || !s.evDeck.length) s.evDeck = shuffle(Object.keys(EVENTS), () => rnd(s));
+    if (!s.evDeck || !s.evDeck.length) s.evDeck = shuffle(Object.keys(EVENTS).filter(k => !EVENTS[k].sea || s.ships), () => rnd(s));
     const id = s.evDeck.pop();
     s.event = { id, turn: s.turnNo };
     log(s, '📜 Ereignis: ' + EVENTS[id].t + ' – ' + EVENTS[id].d);
@@ -878,11 +880,19 @@
         log(s, '{p' + i + '} gibt 1× {r:' + r + '} an den Steuereintreiber.');
       });
     }
+    if (id === 'pirate' && s.ships) {
+      const seaHex = h => s.board.terrain[h] === 'sea' && GEO.H[h].nb.length === 6;
+      let h = s.board.pirate;
+      if (!(h >= 0)) { const opts = GEO.H.map((x, i) => i).filter(seaHex); h = opts[Math.floor(rnd(s) * opts.length)]; }
+      else for (let k = 0; k < 2; k++) { const nb = GEO.H[h].nb.filter(seaHex); if (nb.length) h = nb[Math.floor(rnd(s) * nb.length)]; }
+      if (h !== undefined) { s.board.pirate = h; event(s, { k: 'robber', h, p: -1, pirate: true }); }
+    }
     for (const p in gains) log(s, '{p' + p + '} erhält ' + fmtRes(gains[p]) + '.');
     event(s, { k: 'evcard', card: id, gains });
   }
   function costOf(s, kind) {
     if (kind === 'road' && evOn(s, 'craft')) return { wood: 1 };
+    if (kind === 'ship' && evOn(s, 'calm')) return { wood: 1 };
     return COST[kind];
   }
   function needRolled(s) { if (!s.turn.rolled) err('Zuerst würfeln.'); }

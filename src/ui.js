@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.0.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.1.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -683,7 +683,7 @@ function renderHighlights() {
 function portraitIdx(i) {
   const s = A.S; if (s._pix && s._pix.length === s.players.length) return s._pix[i];
   const used = new Set(), n = (window.IMG2 ? IMG2.portraits.length : 2);
-  const pix = s.players.map(p => { const fem = /(in|a)$/i.test(p.name.split(' ')[0]) || /Bäuerin|Fischerin|Händlerin/.test(p.name); const pref = (fem ? [2, 1, 0, 4, 3] : /Händler/.test(p.name) ? [3, 4, 0, 1, 2] : /Kapitän|Kapitan/.test(p.name) ? [4, 0, 3, 1, 2] : [0, 4, 3, 1, 2]).filter(k => k < n); const k = pref.find(x => !used.has(x)) ?? 0; used.add(k); return k; });
+  const pix = s.players.map(p => { const fem = /(in|a)$/i.test(p.name.split(' ')[0]) || /Bäuerin|Fischerin|Händlerin/.test(p.name); const pref = (fem ? [2, 1, 5, 0, 4, 3, 6] : /Händler/.test(p.name) ? [3, 4, 0, 6, 1, 2, 5] : /Kapitän|Kapitan/.test(p.name) ? [4, 0, 3, 6, 1, 2, 5] : /Müllerin/.test(p.name) ? [5, 2, 1, 0, 4, 3, 6] : [0, 4, 3, 6, 1, 2, 5]).filter(k => k < n); const k = pref.find(x => !used.has(x)) ?? 0; used.add(k); return k; });
   Object.defineProperty(s, '_pix', { value: pix, enumerable: false, configurable: true }); return pix[i];
 }
 function avatar(i) {
@@ -961,7 +961,7 @@ function helpHTML() {
   <h4>Ablauf</h4><ul><li>Zu Beginn wird die Reihenfolge ausgewürfelt (höchste Zahl beginnt).</li><li>Gründung: Jeder setzt eine Siedlung mit Strasse, dann in umgekehrter Reihenfolge eine zweite. Für jede Startsiedlung gibt es sofort je 1 Rohstoff pro angrenzendem Landfeld.</li><li>Im Zug: würfeln → alle mit Siedlungen an Feldern dieser Zahl erhalten Rohstoffe (Stadt = 2) → handeln und bauen → Zug beenden.</li></ul>
   <h4>Inselgrösse</h4><ul><li><b>Normal:</b> 19 Landfelder, 2–4 Spieler.</li><li><b>Gross:</b> 30 Landfelder, 2–6 Spieler, mehr Rohstoffe (je 24) und 34 Entwicklungskarten. Mehr Platz zum Ausbreiten.</li><li><b>Extra-Bauphase</b> (bei 5–6 Spielern): Nach jedem Zug dürfen alle anderen der Reihe nach bauen oder Karten kaufen – aber nicht handeln und keine Karten ausspielen. Mit „Fertig gebaut“ ist der Nächste dran.</li></ul>
   <h4>Seefahrt-Modus</h4><ul><li><b>Schiffe</b> (Holz + Wolle) fahren auf dem Wasser zwischen Meerfeldern oder entlang der Küste. Sie müssen an eine eigene Siedlung/Stadt oder ein eigenes Schiff anschliessen. Strassen und Schiffe verbinden sich nur über eine eigene Siedlung oder Stadt.</li><li><b>Schiff versetzen:</b> Einmal pro Zug darf das letzte Schiff einer offenen Linie an einen anderen Platz fahren (nicht im selben Zug gebaut).</li><li>Mit Schiffen erreicht man <b>neue Inseln</b> und darf dort siedeln. Im Szenario „Neue Ufer“ gibt die erste eigene Siedlung auf jeder neuen Insel <b>+2 Siegpunkte</b>.</li><li><b>Goldfluss:</b> bringt bei seiner Zahl einen Rohstoff nach Wahl (Stadt: zwei).</li><li><b>Nebel</b> („Nebelmeer“): Wer neben einem Nebelfeld ein Schiff oder eine Strasse baut, deckt es auf und erhält 1 Rohstoff davon.</li><li><b>Pirat:</b> Bei einer 7 oder einem Ritter darf man statt des Räubers den Piraten auf ein Meerfeld setzen. Dort blockiert er Schiffe und raubt bei Spielern mit Schiffen daneben.</li><li>Die Längste Handelsstrasse zählt Strassen und Schiffe zusammen.</li></ul>
-  <h4>Ereigniskarten (Option)</h4><p>Sind sie eingeschaltet, kann zu Beginn jeder Runde eine Karte gezogen werden (bei „selten“ etwa jede dritte Runde). Sie gilt bis zum Ende der Runde; das aktuelle Ereignis steht oben in der Hinweiszeile und lässt sich antippen.</p><ul>${Object.keys(G.EVENTS).map(k => `<li><b>${G.EVENTS[k].t}:</b> ${G.EVENTS[k].d}</li>`).join('')}</ul>
+  <h4>Ereigniskarten (Option)</h4><p>Sind sie eingeschaltet, kann zu Beginn jeder Runde eine Karte gezogen werden (bei „selten“ etwa jede dritte Runde). Sie gilt bis zum Ende der Runde; das aktuelle Ereignis steht oben in der Hinweiszeile und lässt sich antippen.</p><ul>${Object.keys(G.EVENTS).map(k => `<li><b>${G.EVENTS[k].t}${G.EVENTS[k].sea ? ' (nur Seefahrt)' : ''}:</b> ${G.EVENTS[k].d}</li>`).join('')}</ul>
   <h4>Baukosten</h4>
   <div class="costrow"><span>Strasse (0 P.)</span>${miniRes(COST.road)}</div><div class="costrow"><span>Siedlung (1 P.)</span>${miniRes(COST.settlement)}</div><div class="costrow"><span>Stadt (2 P.)</span>${miniRes(COST.city)}</div><div class="costrow"><span>Entwicklungskarte</span>${miniRes(COST.dev)}</div>
   <h4>Wichtige Regeln</h4><ul><li><b>Abstandsregel:</b> Zwischen zwei Siedlungen müssen mindestens zwei Wege liegen.</li><li>Siedlungen brauchen eine eigene Strasse als Anschluss; fremde Siedlungen unterbrechen Strassen.</li><li><b>Die 7:</b> Wer mehr als 7 Karten hat, gibt die Hälfte ab (abgerundet). Dann wird der Räuber versetzt: Das Feld bringt nichts mehr, und du raubst einem Nachbarn eine Karte.</li><li><b>Handel:</b> Nur mit dem Spieler am Zug. Bank 4:1, Hafen 3:1, Spezialhafen 2:1 (nur dessen Rohstoff).</li><li><b>Entwicklungskarten:</b> 1 pro Zug ausspielen, nicht im selben Zug wie gekauft (Ausnahme: Siegpunkt zum Sieg).</li><li><b>Längste Handelsstrasse</b> (ab 5) und <b>Grösste Rittermacht</b> (ab 3 Rittern): je 2 Punkte, wechseln, wenn jemand mehr hat.</li><li>Vorrat knapp: Reicht ein Rohstoff nicht für alle, bekommt niemand davon.</li></ul>
@@ -1592,8 +1592,15 @@ function saveSummaryImage() {
   s.players.forEach((p, i) => { x.strokeStyle = pcolor(i); x.lineWidth = 6; x.lineJoin = 'round'; x.beginPath(); hist.forEach((r, k) => { const px = 110 + k * ((W - 220) / Math.max(1, hist.length - 1)), py = top + ch - 20 - r[i] / mx * (ch - 40); k ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); });
   let y = top + ch + 70; x.fillStyle = '#ffd98a'; x.font = '700 36px Georgia, serif'; x.fillText('Auszeichnungen', 90, y); y += 20;
   awards(s).slice(0, 6).forEach(a => { y += 50; x.fillStyle = '#f3d58e'; x.font = '700 30px sans-serif'; x.fillText(a.t, 90, y); x.fillStyle = pcolor(a.p); x.fillText(pname(a.p), 430, y); x.fillStyle = '#d9c39a'; x.font = '26px sans-serif'; x.fillText(a.d, 700, y); });
-  c.toBlob(b => {
+  c.toBlob(async b => {
     if (!b) { toast('Bild konnte nicht erstellt werden.', true); return; }
+    let dl = null;
+    try { if (window.claude && typeof window.claude.use === 'function') dl = await window.claude.use('downloads'); } catch (e) { }
+    if (dl) {
+      try { await dl.save({ filename: 'inselreich-rueckblick.png', data: b }); toast('Bild gespeichert.'); }
+      catch (e) { if (!e || e.code !== 'declined') toast('Speichern ist hier nicht möglich – mach am besten einen Screenshot.', true); }
+      return;
+    }
     try { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'inselreich-rueckblick.png'; document.body.appendChild(a); a.click(); a.remove(); toast('Bild wird gespeichert … (falls nichts passiert: Screenshot machen)'); } catch (e) { toast('Speichern ist hier nicht möglich – mach am besten einen Screenshot.', true); }
   }, 'image/png');
 }

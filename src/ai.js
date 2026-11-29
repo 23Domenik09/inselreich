@@ -27,7 +27,7 @@
     if (s.devDeck.length) g.push({ kind: 'dev', cost: COST.dev, w: settles.length ? 4 : 6 });
     if (!settles.length && G.countPieces(s, p, 'road') < 15 && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 7 });
     else if (G.countPieces(s, p, 'road') < 15 && s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 3 });
-    if (s.ships && G.countPieces(s, p, 'ship') < 15 && shipTarget(s, p) !== null) g.push({ kind: 'ship', cost: G.costOf(s, 'ship'), w: settles.length ? (s.board.terrain.includes('fog') ? 8 : 3.5) : 7.5 });
+    if (s.ships && G.countPieces(s, p, 'ship') < 15 && shipTarget(s, p) !== null) g.push({ kind: 'ship', cost: G.costOf(s, 'ship'), w: settles.length ? (s.board.terrain.includes('fog') ? (G.countPieces(s, p, 'ship') < 3 ? 9.5 : 8) : 3.5) : 7.5 });
     return g.sort((a, b) => b.w - a.w);
   }
   // Seefahrt: Schiff in Richtung der lohnendsten freien Küste (neue Insel / Nebel)
