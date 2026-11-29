@@ -9,9 +9,10 @@
     road: { wood: 1, brick: 1 },
     settlement: { wood: 1, brick: 1, wool: 1, grain: 1 },
     city: { grain: 2, ore: 3 },
-    dev: { wool: 1, grain: 1, ore: 1 }
+    dev: { wool: 1, grain: 1, ore: 1 },
+    ship: { wood: 1, wool: 1 }
   };
-  const LIMIT = { road: 15, settlement: 5, city: 4 };
+  const LIMIT = { road: 15, settlement: 5, city: 4, ship: 15 };
   const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
   const DEV_DE = { knight: 'Ritter', road: 'Strassenbau', yop: 'Erfindung', mono: 'Monopol', vp: 'Siegpunkt' };
   /* ---------- Ereigniskarten (gelten jeweils eine Runde) ---------- */
@@ -52,6 +53,16 @@
 
   /* ---------- Geometrie (spitze Sechsecke, axiale Koordinaten) ---------- */
   /* ---------- Brett-Vorlagen ---------- */
+  function hd(q, r) { return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)); }
+  // Seefahrt: Brett = Sechseck mit Radius R; Heimatinsel, weitere Inseln (Listen), optional Nebelfelder
+  function seaLayout(R, home, islands, fog, mat) {
+    const isl = {}; islands.forEach((I, k) => I.forEach(([q, r]) => { isl[q + ',' + r] = k + 1; }));
+    return {
+      sea: true, inBoard: (q, r) => hd(q, r) <= R,
+      isLand: (q, r) => home(q, r) || !!isl[q + ',' + r] || !!(fog && fog(q, r)),
+      home, islandOf: (q, r) => home(q, r) ? 0 : (isl[q + ',' + r] || -1), fog: fog || (() => false), mat
+    };
+  }
   // isLand(q, r): Landfeld? Meer = alle Nachbarfelder von Land, die selbst kein Land sind.
   const LAYOUTS = {
     normal: {
@@ -63,6 +74,18 @@
         bank: 19, dev: { knight: 14, road: 2, yop: 2, mono: 2, vp: 5 }, maxPlayers: 4
       }
     },
+    sea_ufer_normal: seaLayout(4, (q, r) => q <= -1 && hd(q, r) <= 3, [[[1, -3], [2, -3], [1, -2]], [[3, -2], [3, -1]], [[1, 1], [2, 0], [1, 2]]], null, {
+      home: { forest: 3, pasture: 3, fields: 3, hills: 2, mountains: 2, desert: 1, gold: 1 }, isl: { forest: 1, pasture: 1, fields: 1, hills: 1, mountains: 2, gold: 2 },
+      harbors: 5, bank: 19, dev: { knight: 14, road: 2, yop: 2, mono: 2, vp: 5 }, maxPlayers: 4, vp: 13, disc: true }),
+    sea_ufer_big: seaLayout(5, (q, r) => q <= -2 && hd(q, r) <= 4, [[[0, -4], [1, -4], [0, -3]], [[3, -4], [4, -4], [3, -3]], [[1, -1], [2, -1], [1, 0]], [[0, 2], [1, 2], [0, 3]], [[4, -1], [4, 0], [3, 1]]], null, {
+      home: { forest: 4, pasture: 4, fields: 4, hills: 2, mountains: 2, desert: 1, gold: 1 }, isl: { forest: 2, pasture: 2, fields: 2, hills: 3, mountains: 3, gold: 3 },
+      harbors: 7, bank: 24, dev: { knight: 20, road: 3, yop: 3, mono: 3, vp: 5 }, maxPlayers: 6, vp: 13, disc: true }),
+    sea_nebel_normal: seaLayout(4, (q, r) => q <= -1 && hd(q, r) <= 3, [], (q, r) => q >= 1 && hd(q, r) <= 3, {
+      home: { forest: 3, pasture: 3, fields: 3, hills: 2, mountains: 2, desert: 1, gold: 1 }, fog: { sea: 5, forest: 2, pasture: 2, fields: 1, hills: 1, mountains: 2, gold: 2 },
+      harbors: 5, bank: 19, dev: { knight: 14, road: 2, yop: 2, mono: 2, vp: 5 }, maxPlayers: 4, vp: 12, disc: false }),
+    sea_nebel_big: seaLayout(5, (q, r) => q <= -2 && hd(q, r) <= 4, [], (q, r) => q >= 0 && hd(q, r) <= 4, {
+      home: { forest: 4, pasture: 4, fields: 4, hills: 2, mountains: 2, desert: 1, gold: 1 }, fog: { sea: 13, forest: 4, pasture: 4, fields: 4, hills: 3, mountains: 3, gold: 3, desert: 1 },
+      harbors: 7, bank: 24, dev: { knight: 20, road: 3, yop: 3, mono: 3, vp: 5 }, maxPlayers: 6, vp: 12, disc: false }),
     big: {
       // 7 Spalten mit 3-4-5-6-5-4-3 Feldern
       isLand: (q, r) => Math.abs(q) <= 3 && r >= -3 - Math.min(q, 0) && r <= 2 - Math.max(q, 0),
@@ -81,8 +104,8 @@
     const NB = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
     for (let q = -8; q <= 8; q++) for (let r = -8; r <= 8; r++) {
       const land = !!isL[q + ',' + r];
-      const sea = !land && NB.some(([a, b]) => isL[(q + a) + ',' + (r + b)]);
-      if (land || sea) H.push({ q, r, d: 0, land, x: 1.5 * q, y: S3 * (r + q / 2) });
+      const sea = !land && (def.sea ? def.inBoard(q, r) : NB.some(([a, b]) => isL[(q + a) + ',' + (r + b)]));
+      if (land || sea) H.push({ q, r, d: 0, land, x: 1.5 * q, y: S3 * (r + q / 2), home: def.sea ? def.home(q, r) : land, isl: def.sea ? def.islandOf(q, r) : (land ? 0 : -1), fog: def.sea ? def.fog(q, r) : false });
     }
     // Brett zentrieren
     const lx = H.filter(h => h.land), cx = (Math.min(...lx.map(h => h.x)) + Math.max(...lx.map(h => h.x))) / 2, cy = (Math.min(...lx.map(h => h.y)) + Math.max(...lx.map(h => h.y))) / 2;
@@ -113,18 +136,21 @@
       }
     });
     const V = [], vRe = {};
+    const edgeOk = e => e.hexes.some(j => H[j].land) || (def.sea && e.hexes.length === 2);
+    const vUsed = new Set(); ES.forEach(e => { if (edgeOk(e)) { vUsed.add(e.a); vUsed.add(e.b); } });
     VS.forEach((v, i) => {
-      if (v.hexes.some(j => H[j].land)) { vRe[i] = V.length; V.push({ x: v.x, y: v.y, hexes: v.hexes.filter(j => H[j].land), edges: [], adj: [] }); }
+      if (v.hexes.some(j => H[j].land) || vUsed.has(i)) { vRe[i] = V.length; V.push({ x: v.x, y: v.y, hexes: v.hexes.filter(j => H[j].land), all: v.hexes.slice(), edges: [], adj: [] }); }
     });
     const E = [];
     ES.forEach(e => {
-      if (e.hexes.some(j => H[j].land)) E.push({ a: vRe[e.a], b: vRe[e.b], hexes: e.hexes, x: (VS[e.a].x + VS[e.b].x) / 2, y: (VS[e.a].y + VS[e.b].y) / 2, ang: Math.atan2(VS[e.b].y - VS[e.a].y, VS[e.b].x - VS[e.a].x) });
+      if (edgeOk(e)) E.push({ a: vRe[e.a], b: vRe[e.b], hexes: e.hexes, x: (VS[e.a].x + VS[e.b].x) / 2, y: (VS[e.a].y + VS[e.b].y) / 2, ang: Math.atan2(VS[e.b].y - VS[e.a].y, VS[e.b].x - VS[e.a].x) });
     });
     E.forEach((e, i) => { V[e.a].edges.push(i); V[e.b].edges.push(i); V[e.a].adj.push(e.b); V[e.b].adj.push(e.a); });
     H.forEach(h => { h.v = h.corners.map(c => vRe[c]); });
     const land = H.map((h, i) => i).filter(i => H[i].land);
     const sea = H.map((h, i) => i).filter(i => !H[i].land)
       .sort((a, b) => Math.atan2(H[a].y, H[a].x) - Math.atan2(H[b].y, H[b].x));
+    H.forEach(h => { h.v = h.v || []; });
     const coast = {};
     sea.forEach(si => { coast[si] = E.map((e, i) => i).filter(i => E[i].hexes.includes(si) && E[i].hexes.some(j => H[j].land)); });
     const xs = H.map(h => h.x), ys = H.map(h => h.y);
@@ -171,8 +197,54 @@
     return true;
   }
 
+  function chipPool(n) {
+    const base = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12], drop = [12, 2, 11, 3, 10, 4, 9, 5], extra = [5, 9, 6, 8, 4, 10, 3, 11, 2, 12];
+    if (n <= 0) return [];
+    const out = base.slice(); let k = 0, miss = 0;
+    while (out.length > n) { const i = out.indexOf(drop[k++ % drop.length]); if (i >= 0) { out.splice(i, 1); miss = 0; } else if (++miss > drop.length) out.pop(); }
+    k = 0; while (out.length < n) out.push(extra[k++ % extra.length]);
+    return out;
+  }
+  const bag = obj => [].concat(...Object.keys(obj || {}).map(t => Array(obj[t]).fill(t)));
+  function genSeaBoard(seed, fair) {
+    const M = GEO.mat, rand = mulberry(seed);
+    const terrain = GEO.H.map(h => (h.land ? null : 'sea')), num = GEO.H.map(() => 0);
+    const homeH = GEO.land.filter(i => GEO.H[i].home), islH = GEO.land.filter(i => !GEO.H[i].home && !GEO.H[i].fog), fogH = GEO.land.filter(i => GEO.H[i].fog);
+    fogH.forEach(i => { terrain[i] = 'fog'; });
+    let ok = false, tries = 0;
+    while (!ok && tries < 20000) {
+      if (tries % 200 === 0) {
+        const th = shuffle(bag(M.home), rand); homeH.forEach((h, k) => { terrain[h] = th[k]; });
+        const ti = shuffle(bag(M.isl), rand); islH.forEach((h, k) => { terrain[h] = ti[k]; });
+      }
+      const numbered = homeH.concat(islH).filter(h => terrain[h] !== 'desert');
+      const cs = shuffle(chipPool(numbered.length), rand);
+      GEO.land.forEach(h => { num[h] = 0; }); numbered.forEach((h, k) => { num[h] = cs[k]; });
+      ok = boardOk(terrain, num, fair) && !GEO.land.some(i => terrain[i] === 'desert' && GEO.H[i].nb.some(j => terrain[j] === 'desert')); tries++;
+    }
+    // Häfen an der Küste der Heimatinsel
+    const coastE = GEO.E.map((e, i) => i).filter(i => { const hs = GEO.E[i].hexes; return hs.length === 2 && hs.some(h => GEO.H[h].home) && hs.some(h => terrain[h] === 'sea'); });
+    let harbors = [];
+    for (let t = 0; t < 400; t++) {
+      const used = new Set(), hs = [];
+      for (const e of shuffle(coastE.slice(), rand)) {
+        const E = GEO.E[e]; if (used.has(E.a) || used.has(E.b)) continue;
+        [E.a, E.b].forEach(v => { used.add(v); GEO.V[v].adj.forEach(x => used.add(x)); });
+        hs.push({ sea: E.hexes.find(h => terrain[h] === 'sea'), e }); if (hs.length >= M.harbors) break;
+      }
+      if (hs.length > harbors.length) harbors = hs; if (harbors.length >= M.harbors) break;
+    }
+    const types = shuffle(HARBORS_ALL.slice(), rand); harbors.forEach((h, i) => { h.type = types[i % types.length]; });
+    const robber = GEO.land.find(i => terrain[i] === 'desert');
+    const pirate = -1; // Pirat startet ausserhalb des Bretts
+    const fogStack = shuffle(bag(M.fog), rand);
+    const fogChips = shuffle(chipPool(fogStack.filter(t => t !== 'sea' && t !== 'desert').length), rand);
+    return { terrain, num, harbors, robber, pirate, fogStack, fogChips };
+  }
+  const HARBORS_ALL = ['any', 'any', 'wood', 'brick', 'wool', 'grain', 'ore', 'any', 'wool'];
   function genBoard(seed, fair, layout) {
     if (layout) useLayout(layout);
+    if (LAYOUTS[GEO.id].sea) return genSeaBoard(seed, fair);
     const M = GEO.mat;
     const TERRAINS = [].concat(...Object.keys(M.terrains).map(t => Array(M.terrains[t]).fill(t)));
     const CHIPS = M.chips, HARBORS = M.harbors;
@@ -225,7 +297,9 @@
   // Kompakte Chronik für den Rückblick: [Zug, Spieler, Art, Wert]
   function chron(s, ev) {
     const c = s.chron || (s.chron = []), t = s.turnNo;
-    if (ev.k === 'build') c.push([t, ev.p, ev.what === 'road' ? 'r' : ev.what === 'city' ? 'c' : 's', ev.what === 'road' ? ev.e : ev.v]);
+    if (ev.k === 'build' && ev.what === 'ship') c.push([t, ev.p, 'b', ev.e]);
+    else if (ev.k === 'build' && ev.what === 'shipmove') c.push([t, ev.p, 'm', ev.from + ':' + ev.e]);
+    else if (ev.k === 'build') c.push([t, ev.p, ev.what === 'road' ? 'r' : ev.what === 'city' ? 'c' : 's', ev.what === 'road' ? ev.e : ev.v]);
     else if (ev.k === 'dice' && !ev.order) c.push([t, ev.p, 'd', ev.d[0] + ev.d[1]]);
     else if (ev.k === 'robber') c.push([t, ev.p, 'R', ev.h]);
     else if (ev.k === 'evcard') c.push([t, -1, 'e', ev.card]);
@@ -236,12 +310,13 @@
   /* ---------- Spiel anlegen ---------- */
   // players: [{id,name,color,bot}] in Sitzreihenfolge; opts siehe defaultOpts
   function defaultOpts() {
-    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false, mode: 'island', size: 'normal', extraBuild: true, events: 0 };
+    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false, mode: 'island', size: 'normal', scen: 'ufer', extraBuild: true, events: 0 };
   }
   function createGame(players, opts, seed) {
     opts = Object.assign(defaultOpts(), opts || {});
     seed = (seed >>> 0) || 1;
-    const layout = opts.size === 'big' ? 'big' : 'normal';
+    const layout = opts.mode === 'sea' ? 'sea_' + (opts.scen === 'nebel' ? 'nebel' : 'ufer') + '_' + (opts.size === 'big' ? 'big' : 'normal') : (opts.size === 'big' ? 'big' : 'normal');
+    if (opts.mode === 'sea' && opts.vp === 10) opts.vp = LAYOUTS[layout].mat.vp;
     useLayout(layout);
     const M = GEO.mat;
     const board = genBoard(seed, opts.fairBoard);
@@ -249,9 +324,9 @@
       v: 1, seed, rs: seed ^ 0x9e3779b9, opts, layout, board,
       players: players.map((p, i) => ({
         id: p.id, name: p.name, color: p.color, bot: !!p.bot, level: p.level || 'normal', seat: i,
-        res: zero(), dev: [], knights: 0, roadLen: 0
+        res: zero(), dev: [], knights: 0, roadLen: 0, disc: []
       })),
-      bld: {}, roads: {},
+      bld: {}, roads: {}, ships: {},
       bank: { wood: M.bank, brick: M.bank, wool: M.bank, grain: M.bank, ore: M.bank },
       devDeck: [], phase: 'order',
       order: { buckets: [players.map((_, i) => i)], pending: players.map((_, i) => i), rolls: {}, hist: {} },
@@ -273,11 +348,12 @@
     for (const v in s.bld) { const b = s.bld[v]; if (b.p === p) n += b.city ? 2 : 1; }
     if (s.longest === p) n += 2;
     if (s.army === p) n += 2;
+    n += 2 * ((s.players[p].disc || []).length);
     if (hidden) n += s.players[p].dev.filter(d => d.t === 'vp').length;
     return n;
   }
-  const countPieces = (s, p, kind) => kind === 'road'
-    ? Object.values(s.roads).filter(x => x === p).length
+  const countPieces = (s, p, kind) => kind === 'road' || kind === 'ship'
+    ? Object.values(kind === 'road' ? s.roads : (s.ships || {})).filter(x => x === p).length
     : Object.values(s.bld).filter(b => b.p === p && (kind === 'city' ? b.city : !b.city)).length;
 
   /* ---------- Bauregeln ---------- */
@@ -285,16 +361,66 @@
     if (s.bld[v]) return false;
     return GEO.V[v].adj.every(a => !s.bld[a]);
   }
+  function isLandHex(s, h) { const t = s.board.terrain[h]; return !!t && t !== 'sea' && t !== 'fog'; }
   function canSettleAt(s, p, v, setup) {
     if (!vertexFreeByDistance(s, v)) return false;
-    if (setup) return true;
-    return GEO.V[v].edges.some(e => s.roads[e] === p);
+    if (!GEO.V[v].hexes.some(h => isLandHex(s, h))) return false;
+    if (setup) return !s.ships || !LAYOUTS[GEO.id].sea || GEO.V[v].hexes.some(h => GEO.H[h].home && isLandHex(s, h));
+    return GEO.V[v].edges.some(e => s.roads[e] === p || (s.ships && s.ships[e] === p));
+  }
+  /* ---------- Schiffe (Seefahrt) ---------- */
+  function shipWater(s, e) { const hs = GEO.E[e].hexes; return hs.some(h => s.board.terrain[h] === 'sea' || s.board.terrain[h] === 'fog') && !hs.every(h => isLandHex(s, h)); }
+  function canShipAt(s, p, e, ignore) {
+    if (!s.ships || s.roads[e] !== undefined || (s.ships[e] !== undefined && e !== ignore)) return false;
+    if (!shipWater(s, e)) return false;
+    if (s.board.pirate >= 0 && GEO.E[e].hexes.includes(s.board.pirate)) return false;
+    const E = GEO.E[e];
+    for (const v of [E.a, E.b]) {
+      const b = s.bld[v];
+      if (b && b.p === p) return true;
+      if (b && b.p !== p) continue;
+      if (GEO.V[v].edges.some(x => x !== e && x !== ignore && s.ships[x] === p)) return true;
+    }
+    return false;
+  }
+  function legalShips(s, p, ignore) { useS(s); const out = []; if (!s.ships) return out; for (let e = 0; e < GEO.E.length; e++) if (canShipAt(s, p, e, ignore)) out.push(e); return out; }
+  function movableShips(s, p) { useS(s);
+    if (!s.ships || (s.turn && (s.turn.shipMoved))) return [];
+    const fresh = (s.turn && s.turn.newShips) || [];
+    return Object.keys(s.ships).map(Number).filter(e => {
+      if (s.ships[e] !== p || fresh.includes(e)) return false;
+      if (s.board.pirate >= 0 && GEO.E[e].hexes.includes(s.board.pirate)) return false;
+      const E = GEO.E[e];
+      return [E.a, E.b].some(v => { const b = s.bld[v]; if (b && b.p === p) return false; return !GEO.V[v].edges.some(x => x !== e && s.ships[x] === p); });
+    }).filter(e => legalShips(s, p, e).some(t => t !== e));
+  }
+  function revealAround(s, p, e) {
+    for (const h of GEO.E[e].hexes) {
+      if (s.board.terrain[h] !== 'fog') continue;
+      const t = s.board.fogStack.pop() || 'sea';
+      s.board.terrain[h] = t;
+      if (t !== 'sea' && t !== 'desert') s.board.num[h] = s.board.fogChips.pop() || 6;
+      let r = TERRAIN_RES[t];
+      if (t === 'gold') r = RES.slice().sort((a, b) => s.players[p].res[a] - s.players[p].res[b])[0];
+      if (r && s.bank[r] > 0) { s.bank[r]--; s.players[p].res[r]++; s.stats.got[p]++; }
+      log(s, '{p' + p + '} entdeckt ' + ({ sea: 'offenes Meer', forest: 'einen Wald', pasture: 'eine Weide', fields: 'ein Ackerland', hills: 'ein Hügelland', mountains: 'ein Gebirge', gold: 'einen Goldfluss', desert: 'eine Wüste' }[t] || t) + (r ? ' und erhält 1× {r:' + r + '}' : '') + '.');
+      event(s, { k: 'reveal', h, t, p, r });
+    }
+  }
+  function discover(s, p, v) {
+    if (!GEO.mat.disc) return;
+    const pl = s.players[p]; pl.disc = pl.disc || [];
+    for (const h of GEO.V[v].hexes) {
+      const k = GEO.H[h].isl;
+      if (k > 0 && !pl.disc.includes(k)) { pl.disc.push(k); log(s, '{p' + p + '} entdeckt eine neue Insel: +2 Siegpunkte!'); event(s, { k: 'disc', p, v }); }
+    }
   }
   function canRoadAt(s, p, e, fromV) {
     if (s.roads[e] !== undefined) return false;
     const E = GEO.E[e];
     // Strasse muss mindestens ein Landfeld berühren (zwischen zwei Meerfeldern unzulässig)
-    if (!E.hexes.some(h => GEO.H[h].land)) return false;
+    if (s.ships && s.ships[e] !== undefined) return false;
+    if (!E.hexes.some(h => isLandHex(s, h))) return false;
     if (fromV !== undefined) return E.a === fromV || E.b === fromV;
     for (const v of [E.a, E.b]) {
       const b = s.bld[v];
@@ -315,19 +441,24 @@
   /* ---------- Längste Handelsstrasse ---------- */
   function longestFor(s, p) { useS(s);
     let best = 0;
-    const mine = Object.keys(s.roads).map(Number).filter(e => s.roads[e] === p);
+    const SH = s.ships || {};
+    const kind = e => s.roads[e] === p ? 'r' : SH[e] === p ? 's' : null;
+    const mine = Object.keys(s.roads).map(Number).filter(e => s.roads[e] === p).concat(Object.keys(SH).map(Number).filter(e => SH[e] === p));
     if (!mine.length) return 0;
     const blocked = v => { const b = s.bld[v]; return !!b && b.p !== p; };
+    const own = v => { const b = s.bld[v]; return !!b && b.p === p; };
     const used = new Set();
-    function dfs(v, len) {
+    function dfs(v, len, k) {
       if (len > best) best = len;
       if (len > 0 && blocked(v)) return;
       for (const e of GEO.V[v].edges) {
-        if (s.roads[e] !== p || used.has(e)) continue;
-        used.add(e); dfs(other(e, v), len + 1); used.delete(e);
+        const ke = kind(e);
+        if (!ke || used.has(e)) continue;
+        if (k && ke !== k && !own(v)) continue; // Strasse ↔ Schiff nur über eigene Siedlung/Stadt
+        used.add(e); dfs(other(e, v), len + 1, ke); used.delete(e);
       }
     }
-    for (const e of mine) { dfs(GEO.E[e].a, 0); dfs(GEO.E[e].b, 0); }
+    for (const e of mine) { dfs(GEO.E[e].a, 0, null); dfs(GEO.E[e].b, 0, null); }
     return best;
   }
   function updateLongest(s) {
@@ -360,6 +491,7 @@
     if (s.phase === 'turn') {
       if (s.turn.mode === 'discard') return s.turn.discard[0].p;
       if (s.turn.mode === 'sbp') return s.turn.sbp[0];
+      if (s.turn.mode === 'gold') return s.turn.gold[0].p;
       return s.cur;
     }
     return null;
@@ -450,7 +582,8 @@
       if (owner !== 'N') { // Hausregel (gewünscht): jede Startsiedlung bringt sofort je 1 Rohstoff pro angrenzendem Landfeld
         const gain = zero();
         for (const h of GEO.V[a.v].hexes) {
-          const r = TERRAIN_RES[s.board.terrain[h]];
+          let r = TERRAIN_RES[s.board.terrain[h]];
+          if (s.board.terrain[h] === 'gold') r = RES.slice().sort((x, y) => (s.players[p].res[x] + gain[x]) - (s.players[p].res[y] + gain[y]))[0];
           if (r && s.bank[r] > 0) { gain[r]++; s.bank[r]--; s.players[p].res[r]++; }
         }
         s.stats.got[p] += total(gain);
@@ -507,10 +640,11 @@
       if (s.phase !== 'turn' || s.turn.mode !== 'robber') err('Falsche Phase');
       const legal = robberTargets(s, p);
       if (!legal.includes(a.h)) err('Dorthin darf der Räuber nicht.');
-      s.board.robber = a.h;
-      event(s, { k: 'robber', h: a.h, p });
+      const pir = s.board.terrain[a.h] === 'sea';
+      if (pir) s.board.pirate = a.h; else s.board.robber = a.h;
+      event(s, { k: 'robber', h: a.h, p, pirate: pir });
       const vict = stealTargets(s, p, a.h);
-      log(s, '{p' + p + '} versetzt den Räuber.');
+      log(s, '{p' + p + '} versetzt ' + (pir ? 'den Piraten.' : 'den Räuber.'));
       if (vict.length && evOn(s, 'mercy')) log(s, 'Der gnädige Räuber stiehlt diese Runde nichts.');
       if (vict.length === 0 || evOn(s, 'mercy')) s.turn.mode = 'main';
       else { s.turn.mode = 'steal'; s.turn.victims = vict; } // Opfer (auch nur eines) zieht man selbst verdeckt
@@ -529,11 +663,44 @@
       s.roads[a.e] = p; s.stats.builds[p]++;
       event(s, { k: 'build', what: 'road', e: a.e, p });
       log(s, '{p' + p + '} baut eine Strasse' + (free ? ' (gratis).' : '.'));
+      if (s.ships) revealAround(s, p, a.e);
       if (free) {
         s.turn.freeRoads--;
         if (s.turn.freeRoads <= 0 || !legalRoads(s, p).length || countPieces(s, p, 'road') >= LIMIT.road) { s.turn.mode = 'main'; delete s.turn.freeRoads; }
       }
       updateLongest(s);
+    },
+    buildShip(s, p, a) {
+      needBuild(s); needRolled(s);
+      if (!s.ships) err('Schiffe gibt es nur im Seefahrt-Modus.');
+      if (countPieces(s, p, 'ship') >= LIMIT.ship) err('Keine Schiffe mehr im Vorrat.');
+      if (!canShipAt(s, p, a.e)) err('Hier kann kein Schiff gebaut werden.');
+      const c = costOf(s, 'ship'); if (!canPay(s.players[p].res, c)) err('Nicht genug Rohstoffe.');
+      pay(s, p, c); s.ships[a.e] = p; s.stats.builds[p]++;
+      (s.turn.newShips = s.turn.newShips || []).push(a.e);
+      event(s, { k: 'build', what: 'ship', e: a.e, p });
+      log(s, '{p' + p + '} baut ein Schiff.');
+      revealAround(s, p, a.e); updateLongest(s);
+    },
+    moveShip(s, p, a) {
+      needMain(s); needRolled(s);
+      if (!movableShips(s, p).includes(a.from)) err('Dieses Schiff kann gerade nicht versetzt werden.');
+      if (a.to === a.from || !canShipAt(s, p, a.to, a.from)) err('Dorthin kann das Schiff nicht fahren.');
+      delete s.ships[a.from]; s.ships[a.to] = p; s.turn.shipMoved = true;
+      event(s, { k: 'build', what: 'shipmove', e: a.to, from: a.from, p });
+      log(s, '{p' + p + '} versetzt ein Schiff.');
+      revealAround(s, p, a.to); updateLongest(s);
+    },
+    pickGold(s, p, a) {
+      if (s.phase !== 'turn' || s.turn.mode !== 'gold') err('Falsche Phase');
+      const need = s.turn.gold[0], c = cleanRes(a.res);
+      if (total(c) !== need.n) err('Wähle genau ' + need.n + ' Rohstoff(e).');
+      for (const r of RES) if (c[r] > s.bank[r]) err('So viel ' + RES_DE[r] + ' hat die Bank nicht mehr.');
+      for (const r of RES) { s.bank[r] -= c[r]; s.players[p].res[r] += c[r]; s.stats.got[p] += c[r]; }
+      log(s, '{p' + p + '} nimmt aus dem Goldfluss: ' + fmtRes(c) + '.');
+      event(s, { k: 'prod', gains: { [p]: c }, hexes: [], start: true });
+      s.turn.gold.shift();
+      if (!s.turn.gold.length) { delete s.turn.gold; s.turn.mode = s.turn.afterGold || 'main'; delete s.turn.afterGold; }
     },
     endRoadBuilding(s, p) {
       if (s.phase !== 'turn' || s.turn.mode !== 'roadBuilding') err('Falsche Phase');
@@ -547,6 +714,7 @@
       pay(s, p, COST.settlement); s.bld[a.v] = { p, city: false }; s.stats.builds[p]++;
       log(s, '{p' + p + '} baut eine Siedlung.');
       event(s, { k: 'build', what: 'settlement', v: a.v, p });
+      discover(s, p, a.v);
       updateLongest(s);
     },
     buildCity(s, p, a) {
@@ -729,12 +897,13 @@
   }
 
   function produce(s, sum) {
-    const want = {}; // res -> {p: n}
+    const want = {}, goldOwed = {}; // res -> {p: n}
     const hexes = [];
     GEO.land.forEach(h => {
       if (s.board.num[h] !== sum || s.board.robber === h) return;
       hexes.push(h);
       const r = TERRAIN_RES[s.board.terrain[h]], tr = s.board.terrain[h];
+      if (tr === 'gold') { for (const v of GEO.H[h].v) { const b = s.bld[v]; if (b && b.p !== 'N') goldOwed[b.p] = (goldOwed[b.p] || 0) + (b.city ? 2 : 1); } return; }
       const mult = ((tr === 'fields' && evOn(s, 'harvest')) || (tr === 'hills' && evOn(s, 'landslide'))) ? 2 : ((tr === 'pasture' && evOn(s, 'wolves')) || (tr === 'mountains' && evOn(s, 'landslide'))) ? 0 : 1;
       if (!mult) return;
       for (const v of GEO.H[h].v) {
@@ -761,19 +930,29 @@
       (gains[p] = gains[p] || zero())[r] += n;
     }
     for (const p in gains) log(s, '{p' + p + '} erhält ' + fmtRes(gains[p]) + '.');
-    if (!Object.keys(gains).length) log(s, 'Niemand erhält Rohstoffe.');
+    const gq = s.turnOrder.slice(s.turnOrder.indexOf(s.cur)).concat(s.turnOrder.slice(0, s.turnOrder.indexOf(s.cur))).filter(p => goldOwed[p]).map(p => ({ p, n: goldOwed[p] }));
+    if (gq.length && s.turn) { s.turn.gold = gq; s.turn.afterGold = s.turn.mode; s.turn.mode = 'gold'; log(s, 'Goldfluss! ' + gq.map(x => '{p' + x.p + '}').join(', ') + ' dürfen Rohstoffe wählen.'); }
+    if (!Object.keys(gains).length && !gq.length) log(s, 'Niemand erhält Rohstoffe.');
     event(s, { k: 'prod', sum, gains, hexes, blocked: blockedHex });
   }
 
   function isProtected(s, i) { return s.opts.friendly && vpOf(s, i, false) <= 2; }
   function robberTargets(s, p) { useS(s);
-    const all = GEO.land.filter(h => h !== s.board.robber);
+    const sea = s.board.pirate !== undefined ? GEO.H.map((h, i) => i).filter(i => s.board.terrain[i] === 'sea' && i !== s.board.pirate && GEO.H[i].nb.length === 6) : [];
+    return landRobberTargets(s, p).concat(sea);
+  }
+  function landRobberTargets(s, p) {
+    const all = GEO.land.filter(h => h !== s.board.robber && isLandHex(s, h));
     if (!s.opts.friendly) return all;
     const ok = all.filter(h => !GEO.H[h].v.some(v => { const b = s.bld[v]; return b && b.p !== 'N' && b.p !== p && isProtected(s, b.p); }));
     return ok.length ? ok : all;
   }
   function stealTargets(s, p, h) { useS(s);
     const set = new Set();
+    if (s.board.terrain[h] === 'sea') { // Pirat: beraubt Spieler mit Schiffen am Feld
+      for (const e in (s.ships || {})) { const o = s.ships[e]; if (o !== p && GEO.E[e].hexes.includes(h) && total(s.players[o].res) > 0 && !isProtected(s, o)) set.add(o); }
+      return [...set];
+    }
     for (const v of GEO.H[h].v) { const b = s.bld[v]; if (b && b.p !== 'N' && b.p !== p && total(s.players[b.p].res) > 0 && !isProtected(s, b.p)) set.add(b.p); }
     return [...set];
   }
@@ -833,7 +1012,7 @@
     RES, RES_DE, DEV_DE, COST, LIMIT, PIPS, TERRAIN_RES, GEO,
     LAYOUTS, useLayout, createGame, apply, actor, vpOf, total, canPay, legalSettlements, legalRoads, legalCities,
     robberTargets, stealTargets, bankRatio, effectiveRatio, harborsOf, longestFor, countPieces,
-    vertexScore, topStartSpots, defaultOpts, extraBuild, EVENTS, costOf, evOn, genBoard, zero, clone, rnd, isProtected
+    vertexScore, topStartSpots, defaultOpts, extraBuild, EVENTS, costOf, evOn, isLandHex, canShipAt, legalShips, movableShips, genBoard, zero, clone, rnd, isProtected
   });
   function root_export(obj) {
     if (typeof module !== 'undefined' && module.exports) module.exports = obj; else root.G = obj;

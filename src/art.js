@@ -169,7 +169,7 @@
       `<clipPath id="hexClip" clipPathUnits="userSpaceOnUse"><polygon points="${HEXPTS(.985)}"/></clipPath>` +
       `<filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy=".06" stdDeviation=".05" flood-color="#000" flood-opacity=".45"/></filter>`;
     const IMG = root.IMG;
-    for (const t of ['forest', 'pasture', 'fields', 'hills', 'mountains', 'desert', 'sea']) {
+    for (const t of ['forest', 'pasture', 'fields', 'hills', 'mountains', 'desert', 'sea', 'gold', 'fog']) {
       if (IMG && IMG.tiles[t]) IMG.tiles[t].forEach((src, n) => { s += `<symbol id="t-${t}-${n}" viewBox="-1 -1 2 2" overflow="visible"><image href="${src}" x="-1" y="-.8661" width="2" height="1.7322" preserveAspectRatio="none" clip-path="url(#hexClip)"/></symbol>`; });
       else s += `<symbol id="t-${t}-0" viewBox="-1 -1 2 2" overflow="visible"><g clip-path="url(#hexClip)">${terrainArt(t)}</g></symbol>`;
     }
