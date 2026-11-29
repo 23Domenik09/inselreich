@@ -521,6 +521,8 @@ input,select{background:rgba(10,6,3,.55);border:1px solid #7a5428;box-shadow:ins
   .pchip{gap:4px;padding:4px 5px 4px 3px}
 }
 @media(max-width:380px){.pchip .crest{display:none}.pchip{padding-left:7px}.actions .abtn{font-size:11px}}
+.updbar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:14px;background:linear-gradient(180deg,#5c3b22,#2a1a10);border:2px solid #8a6230;color:#f6ecd9;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.5);width:max-content;max-width:calc(100% - 20px)}
+.updbar span{min-width:0}
 </style>
 </head>
 <body>
@@ -1748,8 +1750,8 @@ window.IMG2={"house_red": "data:image/webp;base64,UklGRhI0AABXRUJQVlA4WAoAAAAQAA
   /* Verbindung über öffentliche MQTT-Server (WebSocket). Alle Nachrichten laufen über einen Server,
      daher funktioniert es in jedem Netz (WLAN, mobile Daten). Mehrere Server gleichzeitig für Ausfallsicherheit.
      RelayPeer/RelayConn bilden die Teile der PeerJS-Schnittstelle nach, die unten verwendet werden. */
-  const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
-  const NS = 'inselreich/v2/';
+  const BROKERS = root.IR_BROKERS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt']; // IR_BROKERS: nur für Tests
+  const NS = 'inselreich/v3/';
   const TE = new TextEncoder(), TD = new TextDecoder();
   const rnd = n => Array.from({ length: n }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('');
   const mstr = s => { const b = TE.encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; };
@@ -2034,7 +2036,7 @@ window.IMG2={"house_red": "data:image/webp;base64,UklGRhI0AABXRUJQVlA4WAoAAAAQAA
           const code = Net.newCode();
           try {
             await startHost(code);
-            P.game = { status: 'lobby', t: Date.now(), host: Net.uid, hostName: String(hostName).slice(0, 24), opts: JSON.stringify(opts), bots: '[]', v: 0, s: '' };
+            P.game = { status: 'lobby', t: Date.now(), ver: root.IR_VERSION, host: Net.uid, hostName: String(hostName).slice(0, 24), opts: JSON.stringify(opts), bots: '[]', v: 0, s: '' };
             P.joins = {}; P.resp = {}; P.chat = {}; P.synced = true; persist();
             return code;
           } catch (e) { if (!e || e.type !== 'unavailable-id') throw new Error(e && e.type === 'network' ? 'Keine Verbindung zum Online-Server.' : (e && e.type || 'Fehler')); }
@@ -2071,6 +2073,7 @@ const I = ART.icon;
 const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de: 'Blau' }, orange: { hex: '#f08a24', de: 'Orange' }, white: { hex: '#f2eee6', de: 'Weiss' } };
 const CORDER = ['red', 'blue', 'orange', 'white'];
 const NEUTRAL = '#8c8c8c';
+const APP_VERSION = '4.0.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -2441,6 +2444,7 @@ async function openGame(id) {
   const loadTimer = Net.mode === 'p2p' ? null : setTimeout(() => { if (!A.game) toast('Die Partie lässt sich gerade nicht laden …', true); }, 10000);
   A.unsub.push(Net.watchGame(id, (data) => {
     clearTimeout(loadTimer);
+    if (data && data.ver && data.ver !== APP_VERSION && !A.verWarned) { A.verWarned = true; toast('Der Gastgeber nutzt eine andere Version des Spiels. Bitte ladet beide die Seite neu.', true); }
     if (!data) { toast(Net.mode === 'p2p' ? 'Partie ' + esc(id) + ' nicht gefunden – stimmt der Code und ist der Gastgeber online?' : 'Partie ' + esc(id) + ' gibt es nicht.', true); stopWatch(); renderHome(); watchHome(); return; }
     A.game = data;
     if (A.connId === id) { A.connId = null; closeModal(); }
@@ -3462,7 +3466,22 @@ function watchHome() {
   if (A.homeUnsub) A.homeUnsub.forEach(u => u());
   A.homeUnsub = [Net.watchOpen(list => { A.openGames = list; renderOnlineBox(); })];
 }
+/* ---------- Neue Version verfügbar ---------- */
+function checkUpdate() {
+  if (!webHosted() || !window.fetch) return;
+  fetch(location.origin + location.pathname.replace(/[^/]*$/, '') + 'version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.ok ? r.json() : null).then(j => {
+      if (!j || !j.v || j.v === APP_VERSION || $('#updBar')) return;
+      const d = document.createElement('div'); d.id = 'updBar'; d.className = 'updbar';
+      d.innerHTML = '<span>Neue Version von Inselreich verfügbar</span><button class="btn small primary" data-act="reload">Neu laden</button><button class="tbtn" data-act="closeUpd" aria-label="Schliessen">✕</button>';
+      document.body.appendChild(d);
+    }).catch(() => { });
+}
+setInterval(checkUpdate, 10 * 60 * 1000);
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#updBar [data-act]'); if (!b) return; if (b.dataset.act === 'reload') location.reload(); else $('#updBar').remove(); });
+
 function boot() {
+  setTimeout(checkUpdate, 4000);
   document.body.insertAdjacentHTML('afterbegin', ART.sprite());
   if (window.IMG) {
     const st = document.createElement('style');

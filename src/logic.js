@@ -1,0 +1,706 @@
+
+/* Inselreich – Spiellogik (rein, ohne UI). Läuft im Browser (window.G) und in Node (module.exports). */
+(function (root) {
+  'use strict';
+  const RES = ['wood', 'brick', 'wool', 'grain', 'ore'];
+  const RES_DE = { wood: 'Holz', brick: 'Lehm', wool: 'Wolle', grain: 'Getreide', ore: 'Erz' };
+  const TERRAIN_RES = { forest: 'wood', hills: 'brick', pasture: 'wool', fields: 'grain', mountains: 'ore', desert: null, sea: null };
+  const COST = {
+    road: { wood: 1, brick: 1 },
+    settlement: { wood: 1, brick: 1, wool: 1, grain: 1 },
+    city: { grain: 2, ore: 3 },
+    dev: { wool: 1, grain: 1, ore: 1 }
+  };
+  const LIMIT = { road: 15, settlement: 5, city: 4 };
+  const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
+  const DEV_DE = { knight: 'Ritter', road: 'Strassenbau', yop: 'Erfindung', mono: 'Monopol', vp: 'Siegpunkt' };
+
+  /* ---------- Zufall ---------- */
+  function mulberry(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // Zustandsgebundener Zufall: s.rs wird weitergezählt (reproduzierbar, synchron speicherbar)
+  function rnd(s) {
+    s.rs = (s.rs + 0x6D2B79F5) | 0;
+    let t = s.rs;
+    t = Math.imul(t ^ (t >>> 15), 1 | t);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function shuffle(arr, rand) {
+    for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+    return arr;
+  }
+
+  /* ---------- Geometrie (spitze Sechsecke, axiale Koordinaten) ---------- */
+  function buildGeo() {
+    const S3 = Math.sqrt(3);
+    const H = [];
+    for (let r = -3; r <= 3; r++) for (let q = -3; q <= 3; q++) {
+      const s = -q - r, d = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
+      if (d <= 3) H.push({ q, r, d, land: d <= 2, x: 1.5 * q, y: S3 * (r + q / 2) });
+    }
+    const hidx = {}; H.forEach((h, i) => { hidx[h.q + ',' + h.r] = i; });
+    const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+    H.forEach(h => { h.nb = DIRS.map(([a, b]) => hidx[(h.q + a) + ',' + (h.r + b)]).filter(i => i !== undefined); });
+    const vmap = {}, VS = [];
+    H.forEach((h, hi) => {
+      h.corners = [];
+      for (let k = 0; k < 6; k++) {
+        const a = Math.PI / 180 * (60 * k);
+        const x = h.x + Math.cos(a), y = h.y + Math.sin(a);
+        const key = Math.round(x * 1000) + ',' + Math.round(y * 1000);
+        let vi = vmap[key];
+        if (vi === undefined) { vi = VS.length; vmap[key] = vi; VS.push({ x, y, hexes: [] }); }
+        VS[vi].hexes.push(hi); h.corners.push(vi);
+      }
+    });
+    const emap = {}, ES = [];
+    H.forEach((h, hi) => {
+      for (let k = 0; k < 6; k++) {
+        const a = h.corners[k], b = h.corners[(k + 1) % 6];
+        const key = Math.min(a, b) + '-' + Math.max(a, b);
+        let ei = emap[key];
+        if (ei === undefined) { ei = ES.length; emap[key] = ei; ES.push({ a: Math.min(a, b), b: Math.max(a, b), hexes: [] }); }
+        ES[ei].hexes.push(hi);
+      }
+    });
+    const V = [], vRe = {};
+    VS.forEach((v, i) => {
+      if (v.hexes.some(j => H[j].land)) { vRe[i] = V.length; V.push({ x: v.x, y: v.y, hexes: v.hexes.filter(j => H[j].land), edges: [], adj: [] }); }
+    });
+    const E = [];
+    ES.forEach(e => {
+      if (e.hexes.some(j => H[j].land)) E.push({ a: vRe[e.a], b: vRe[e.b], hexes: e.hexes, x: (VS[e.a].x + VS[e.b].x) / 2, y: (VS[e.a].y + VS[e.b].y) / 2, ang: Math.atan2(VS[e.b].y - VS[e.a].y, VS[e.b].x - VS[e.a].x) });
+    });
+    E.forEach((e, i) => { V[e.a].edges.push(i); V[e.b].edges.push(i); V[e.a].adj.push(e.b); V[e.b].adj.push(e.a); });
+    H.forEach(h => { h.v = h.corners.map(c => vRe[c]); });
+    const land = H.map((h, i) => i).filter(i => H[i].land);
+    const sea = H.map((h, i) => i).filter(i => !H[i].land)
+      .sort((a, b) => Math.atan2(H[a].y, H[a].x) - Math.atan2(H[b].y, H[b].x));
+    const coast = {};
+    sea.forEach(si => { coast[si] = E.map((e, i) => i).filter(i => E[i].hexes.includes(si) && E[i].hexes.some(j => H[j].land)); });
+    return { H, V, E, land, sea, coast };
+  }
+  const GEO = buildGeo();
+
+  /* ---------- Spielbrett erzeugen ---------- */
+  const TERRAINS = [].concat(
+    Array(4).fill('forest'), Array(4).fill('pasture'), Array(4).fill('fields'),
+    Array(3).fill('hills'), Array(3).fill('mountains'), ['desert']);
+  const CHIPS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+  const HARBORS = ['any', 'any', 'any', 'any', 'wood', 'brick', 'wool', 'grain', 'ore'];
+
+  function boardOk(terrain, num, fair) {
+    for (const i of GEO.land) {
+      const n = num[i]; if (!n) continue;
+      for (const j of GEO.H[i].nb) {
+        const m = num[j]; if (!m) continue;
+        if ((n === 6 || n === 8) && (m === 6 || m === 8)) return false;
+        if (fair && n === m) return false;
+      }
+    }
+    if (fair) {
+      for (const t of ['forest', 'pasture', 'fields', 'hills', 'mountains']) {
+        const ns = GEO.land.filter(i => terrain[i] === t).map(i => num[i]);
+        if (ns.every(n => [2, 3, 11, 12].includes(n))) return false;
+        // kein Rohstoff mit beiden 6/8-artigen Spitzenzahlen doppelt (verhindert Monopole)
+        if (ns.filter(n => n === 6 || n === 8).length > 2) return false;
+      }
+    }
+    return true;
+  }
+
+  function genBoard(seed, fair) {
+    const rand = mulberry(seed);
+    const terrain = GEO.H.map(h => (h.land ? null : 'sea'));
+    const num = GEO.H.map(() => 0);
+    let ok = false, tries = 0;
+    while (!ok && tries < 20000) {
+      if (tries % 200 === 0) {
+        const ts = shuffle(TERRAINS.slice(), rand);
+        GEO.land.forEach((hi, k) => { terrain[hi] = ts[k]; });
+      }
+      const cs = shuffle(CHIPS.slice(), rand); let k = 0;
+      GEO.land.forEach(hi => { num[hi] = terrain[hi] === 'desert' ? 0 : cs[k++]; });
+      ok = boardOk(terrain, num, fair); tries++;
+    }
+    // Häfen: 9 Meerfelder (jedes zweite im Ring), je eine Küstenkante, keine gemeinsamen Ecken
+    let harbors = null;
+    for (let t = 0; t < 2000 && !harbors; t++) {
+      const off = Math.floor(rand() * 2);
+      const picks = GEO.sea.filter((_, i) => i % 2 === off);
+      const used = new Set(); const hs = []; let bad = false;
+      for (const si of picks) {
+        const opts = GEO.coast[si].filter(e => !used.has(GEO.E[e].a) && !used.has(GEO.E[e].b));
+        if (!opts.length) { bad = true; break; }
+        const e = opts[Math.floor(rand() * opts.length)];
+        used.add(GEO.E[e].a); used.add(GEO.E[e].b);
+        // auch Nachbarecken sperren, damit Häfen nicht direkt aneinander kleben
+        GEO.V[GEO.E[e].a].adj.forEach(v => used.add(v)); GEO.V[GEO.E[e].b].adj.forEach(v => used.add(v));
+        hs.push({ sea: si, e });
+      }
+      if (!bad) harbors = hs;
+    }
+    const types = shuffle(HARBORS.slice(), rand);
+    harbors.forEach((h, i) => { h.type = types[i]; });
+    const robber = GEO.land.find(i => terrain[i] === 'desert');
+    return { terrain, num, harbors, robber };
+  }
+
+  /* ---------- Hilfen ---------- */
+  const zero = () => ({ wood: 0, brick: 0, wool: 0, grain: 0, ore: 0 });
+  const total = r => RES.reduce((a, k) => a + (r[k] || 0), 0);
+  const canPay = (r, c) => Object.keys(c).every(k => (r[k] || 0) >= c[k]);
+  function pay(s, p, c) { for (const k in c) { s.players[p].res[k] -= c[k]; s.bank[k] += c[k]; } }
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const other = (e, v) => (GEO.E[e].a === v ? GEO.E[e].b : GEO.E[e].a);
+
+  function log(s, msg) { s.log.push({ n: ++s.logN, m: msg, t: s._now || 0 }); if (s.log.length > 120) s.log.shift(); }
+  function event(s, ev) { ev.id = ++s.evN; s.ev = ev; s.evs.push(ev); if (s.evs.length > 12) s.evs.shift(); }
+
+  /* ---------- Spiel anlegen ---------- */
+  // players: [{id,name,color,bot}] in Sitzreihenfolge; opts siehe defaultOpts
+  function defaultOpts() {
+    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false };
+  }
+  function createGame(players, opts, seed) {
+    opts = Object.assign(defaultOpts(), opts || {});
+    seed = (seed >>> 0) || 1;
+    const board = genBoard(seed, opts.fairBoard);
+    const s = {
+      v: 1, seed, rs: seed ^ 0x9e3779b9, opts, board,
+      players: players.map((p, i) => ({
+        id: p.id, name: p.name, color: p.color, bot: !!p.bot, level: p.level || 'normal', seat: i,
+        res: zero(), dev: [], knights: 0, roadLen: 0
+      })),
+      bld: {}, roads: {},
+      bank: { wood: 19, brick: 19, wool: 19, grain: 19, ore: 19 },
+      devDeck: [], phase: 'order',
+      order: { buckets: [players.map((_, i) => i)], pending: players.map((_, i) => i), rolls: {}, hist: {} },
+      turnOrder: [], setup: null, cur: null, turn: null, turnNo: 0,
+      longest: null, army: null, trade: null, winner: null, undo: null,
+      log: [], logN: 0, ev: null, evs: [], evN: 0, diceDeck: [],
+      twoP: players.length === 2,
+      stats: { dice: Array(13).fill(0), got: players.map(() => 0), stole: players.map(() => 0), lost: players.map(() => 0), vpHist: [], start: 0, end: 0, builds: players.map(() => 0) }
+    };
+    const deck = [].concat(Array(14).fill('knight'), ['road', 'road', 'yop', 'yop', 'mono', 'mono'], Array(5).fill('vp'));
+    s.devDeck = shuffle(deck, () => rnd(s));
+    log(s, 'Neue Insel entdeckt! Würfelt aus, wer beginnt.');
+    return s;
+  }
+
+  /* ---------- Siegpunkte ---------- */
+  function vpOf(s, p, hidden) {
+    let n = 0;
+    for (const v in s.bld) { const b = s.bld[v]; if (b.p === p) n += b.city ? 2 : 1; }
+    if (s.longest === p) n += 2;
+    if (s.army === p) n += 2;
+    if (hidden) n += s.players[p].dev.filter(d => d.t === 'vp').length;
+    return n;
+  }
+  const countPieces = (s, p, kind) => kind === 'road'
+    ? Object.values(s.roads).filter(x => x === p).length
+    : Object.values(s.bld).filter(b => b.p === p && (kind === 'city' ? b.city : !b.city)).length;
+
+  /* ---------- Bauregeln ---------- */
+  function vertexFreeByDistance(s, v) {
+    if (s.bld[v]) return false;
+    return GEO.V[v].adj.every(a => !s.bld[a]);
+  }
+  function canSettleAt(s, p, v, setup) {
+    if (!vertexFreeByDistance(s, v)) return false;
+    if (setup) return true;
+    return GEO.V[v].edges.some(e => s.roads[e] === p);
+  }
+  function canRoadAt(s, p, e, fromV) {
+    if (s.roads[e] !== undefined) return false;
+    const E = GEO.E[e];
+    // Strasse muss mindestens ein Landfeld berühren (zwischen zwei Meerfeldern unzulässig)
+    if (!E.hexes.some(h => GEO.H[h].land)) return false;
+    if (fromV !== undefined) return E.a === fromV || E.b === fromV;
+    for (const v of [E.a, E.b]) {
+      const b = s.bld[v];
+      if (b && b.p === p) return true;
+      if (b && b.p !== p) continue; // fremde Siedlung blockiert Durchgang
+      if (GEO.V[v].edges.some(x => x !== e && s.roads[x] === p)) return true;
+    }
+    return false;
+  }
+  function legalSettlements(s, p, setup) {
+    const out = []; for (let v = 0; v < GEO.V.length; v++) if (canSettleAt(s, p, v, setup)) out.push(v); return out;
+  }
+  function legalRoads(s, p, fromV) {
+    const out = []; for (let e = 0; e < GEO.E.length; e++) if (canRoadAt(s, p, e, fromV)) out.push(e); return out;
+  }
+  function legalCities(s, p) { return Object.keys(s.bld).map(Number).filter(v => s.bld[v].p === p && !s.bld[v].city); }
+
+  /* ---------- Längste Handelsstrasse ---------- */
+  function longestFor(s, p) {
+    let best = 0;
+    const mine = Object.keys(s.roads).map(Number).filter(e => s.roads[e] === p);
+    if (!mine.length) return 0;
+    const blocked = v => { const b = s.bld[v]; return !!b && b.p !== p; };
+    const used = new Set();
+    function dfs(v, len) {
+      if (len > best) best = len;
+      if (len > 0 && blocked(v)) return;
+      for (const e of GEO.V[v].edges) {
+        if (s.roads[e] !== p || used.has(e)) continue;
+        used.add(e); dfs(other(e, v), len + 1); used.delete(e);
+      }
+    }
+    for (const e of mine) { dfs(GEO.E[e].a, 0); dfs(GEO.E[e].b, 0); }
+    return best;
+  }
+  function updateLongest(s) {
+    const prev = s.players.map(pl => pl.roadLen);
+    const L = s.players.map((pl, i) => longestFor(s, i));
+    L.forEach((l, i) => { s.players[i].roadLen = l; });
+    const max = Math.max(...L);
+    const h = s.longest;
+    let nh;
+    if (max < 5) nh = null;
+    else {
+      const leaders = L.map((l, i) => i).filter(i => L[i] === max);
+      if (leaders.length === 1) nh = leaders[0];
+      else if (h !== null && leaders.includes(h) && L[h] >= prev[h]) nh = h; // Gleichzug durch Ausbau: Besitzer behält
+      else if (h === null) nh = null;
+      else nh = null; // nach Unterbrechung Gleichstand: Karte wird beiseitegelegt
+    }
+    if (nh !== h) {
+      s.longest = nh;
+      if (nh === null) log(s, 'Die Längste Handelsstrasse wird beiseitegelegt.');
+      else log(s, '{p' + nh + '} erhält die Längste Handelsstrasse (' + L[nh] + ').');
+      event(s, { k: 'special', what: 'road', p: nh });
+    }
+  }
+
+  /* ---------- Wer ist gerade gefordert? ---------- */
+  function actor(s) {
+    if (s.phase === 'order') return s.order.pending[0];
+    if (s.phase === 'setup') return s.setup.seq[s.setup.i].p;
+    if (s.phase === 'turn') {
+      if (s.turn.mode === 'discard') return s.turn.discard[0].p;
+      return s.cur;
+    }
+    return null;
+  }
+
+  /* ---------- Würfel ---------- */
+  function rollDice(s) {
+    if (s.opts.fairDice) {
+      if (s.diceDeck.length < 6) {
+        const d = []; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) d.push([a, b]);
+        s.diceDeck = shuffle(d, () => rnd(s));
+      }
+      return s.diceDeck.pop();
+    }
+    return [1 + Math.floor(rnd(s) * 6), 1 + Math.floor(rnd(s) * 6)];
+  }
+
+  /* ---------- Aktionen ---------- */
+  function err(m) { const e = new Error(m); e.rule = true; throw e; }
+
+  function apply(s0, p, a, now) {
+    const s = clone(s0);
+    now = now || Date.now();
+    s._now = now;
+    const keepUndo = a.type === 'undo';
+    const undoable = ['buildRoad', 'buildSettlement', 'buildCity'].includes(a.type) && s.phase === 'turn' && s.turn.mode === 'main';
+    const before = undoable ? Object.assign(clone(s0), { undo: null }) : null;
+    if (actor(s) !== p) err('Du bist gerade nicht dran.');
+    const fn = ACTIONS[a.type];
+    if (!fn) err('Unbekannte Aktion');
+    fn(s, p, a, now);
+    if (!keepUndo) s.undo = before ? { p, state: before } : null;
+    // Sieg prüfen (nur Spieler am Zug kann gewinnen)
+    if (s.phase === 'turn' && s.winner === null) {
+      const c = s.cur;
+      if (vpOf(s, c, true) >= s.opts.vp) {
+        s.winner = c; s.phase = 'end'; s.stats.end = now; s.undo = null;
+        pushVpHist(s);
+        log(s, '🏆 {p' + c + '} gewinnt mit ' + vpOf(s, c, true) + ' Siegpunkten!');
+        event(s, { k: 'win', p: c });
+      }
+    }
+    if (s.phase === 'turn' && s.opts.timer && (a.type === 'endTurn' || a.type === 'setupRoad')) s.deadline = now + s.opts.timer * 1000;
+    s.v = s0.v + 1;
+    return s;
+  }
+
+  function pushVpHist(s) { s.stats.vpHist.push(s.players.map((_, i) => vpOf(s, i, true))); }
+
+  const ACTIONS = {
+    /* Startreihenfolge */
+    orderRoll(s, p, a, now) {
+      if (s.phase !== 'order') err('Falsche Phase');
+      const d = [1 + Math.floor(rnd(s) * 6), 1 + Math.floor(rnd(s) * 6)];
+      const sum = d[0] + d[1];
+      s.order.rolls[p] = sum;
+      (s.order.hist[p] = s.order.hist[p] || []).push(sum);
+      s.order.pending.shift();
+      log(s, '{p' + p + '} würfelt ' + sum + ' für die Startreihenfolge.');
+      event(s, { k: 'dice', p, d, order: true });
+      if (!s.order.pending.length) {
+        // Gruppe mit Gleichstand aufteilen
+        const bi = s.order.buckets.findIndex(b => b.length > 1);
+        const b = s.order.buckets[bi];
+        const sums = [...new Set(b.map(x => s.order.rolls[x]))].sort((x, y) => y - x);
+        const parts = sums.map(sm => b.filter(x => s.order.rolls[x] === sm));
+        s.order.buckets.splice(bi, 1, ...parts);
+        const next = s.order.buckets.find(bb => bb.length > 1);
+        if (next) {
+          s.order.pending = next.slice();
+          log(s, 'Gleichstand! ' + next.map(x => '{p' + x + '}').join(' und ') + ' würfeln nochmals.');
+        } else {
+          s.turnOrder = s.order.buckets.map(bb => bb[0]);
+          log(s, 'Reihenfolge: ' + s.turnOrder.map(x => '{p' + x + '}').join(' → '));
+          startSetup(s, now);
+        }
+      }
+    },
+    setupSettle(s, p, a) {
+      if (s.phase !== 'setup' || s.setup.stage !== 'settle') err('Falsche Phase');
+      const step = s.setup.seq[s.setup.i];
+      if (!canSettleAt(s, step.owner === 'N' ? -9 : p, a.v, true)) err('Hier darf keine Siedlung stehen (Abstandsregel).');
+      const owner = step.owner === 'N' ? 'N' : p;
+      s.bld[a.v] = { p: owner, city: false };
+      s.setup.stage = 'road'; s.setup.lastV = a.v;
+      event(s, { k: 'build', what: 'settlement', v: a.v, p: owner });
+      log(s, '{p' + p + '} gründet eine Siedlung.');
+      if (owner !== 'N') { // Hausregel (gewünscht): jede Startsiedlung bringt sofort je 1 Rohstoff pro angrenzendem Landfeld
+        const gain = zero();
+        for (const h of GEO.V[a.v].hexes) {
+          const r = TERRAIN_RES[s.board.terrain[h]];
+          if (r && s.bank[r] > 0) { gain[r]++; s.bank[r]--; s.players[p].res[r]++; }
+        }
+        s.stats.got[p] += total(gain);
+        event(s, { k: 'prod', gains: { [p]: gain }, hexes: GEO.V[a.v].hexes.slice(), start: true });
+        log(s, '{p' + p + '} erhält Startrohstoffe: ' + fmtRes(gain) + '.');
+      }
+    },
+    setupRoad(s, p, a, now) {
+      if (s.phase !== 'setup' || s.setup.stage !== 'road') err('Falsche Phase');
+      const step = s.setup.seq[s.setup.i];
+      const owner = step.owner === 'N' ? 'N' : p;
+      if (!canRoadAt(s, owner, a.e, s.setup.lastV)) err('Die Strasse muss an die neue Siedlung anschliessen.');
+      s.roads[a.e] = owner;
+      event(s, { k: 'build', what: 'road', e: a.e, p: owner });
+      s.setup.i++; s.setup.stage = 'settle'; s.setup.lastV = null;
+      if (s.setup.i >= s.setup.seq.length) {
+        s.phase = 'turn'; s.turnNo = 1; s.cur = s.turnOrder[0];
+        s.turn = newTurn(); s.stats.start = now; pushVpHist(s);
+        updateLongest(s);
+        log(s, 'Die Gründung ist abgeschlossen. {p' + s.cur + '} beginnt!');
+        event(s, { k: 'turn', p: s.cur });
+      }
+    },
+
+    /* Normaler Zug */
+    roll(s, p) {
+      needMain(s); if (s.turn.rolled) err('Schon gewürfelt.');
+      const d = rollDice(s), sum = d[0] + d[1];
+      s.turn.rolled = true; s.turn.dice = d; s.stats.dice[sum]++;
+      log(s, '{p' + p + '} würfelt ' + sum + '.');
+      event(s, { k: 'dice', p, d });
+      if (sum === 7) {
+        const q = [];
+        const ord = s.turnOrder.slice(s.turnOrder.indexOf(p)).concat(s.turnOrder.slice(0, s.turnOrder.indexOf(p)));
+        for (const i of ord) { const t = total(s.players[i].res); if (t > 7) q.push({ p: i, n: Math.floor(t / 2) }); }
+        if (q.length) { s.turn.mode = 'discard'; s.turn.discard = q; log(s, 'Die 7! ' + q.map(x => '{p' + x.p + '}').join(', ') + ' müssen Karten abgeben.'); }
+        else { s.turn.mode = 'robber'; log(s, 'Die 7! {p' + p + '} versetzt den Räuber.'); }
+        return;
+      }
+      produce(s, sum);
+    },
+    discard(s, p, a) {
+      if (s.phase !== 'turn' || s.turn.mode !== 'discard') err('Falsche Phase');
+      const need = s.turn.discard[0];
+      const c = a.cards || {};
+      if (total(c) !== need.n) err('Du musst genau ' + need.n + ' Karten abgeben.');
+      if (!canPay(s.players[p].res, c)) err('So viele Karten hast du nicht.');
+      pay(s, p, c);
+      log(s, '{p' + p + '} gibt ' + need.n + ' Karten ab.');
+      s.turn.discard.shift();
+      if (!s.turn.discard.length) { s.turn.mode = 'robber'; delete s.turn.discard; }
+    },
+    moveRobber(s, p, a) {
+      if (s.phase !== 'turn' || s.turn.mode !== 'robber') err('Falsche Phase');
+      const legal = robberTargets(s, p);
+      if (!legal.includes(a.h)) err('Dorthin darf der Räuber nicht.');
+      s.board.robber = a.h;
+      event(s, { k: 'robber', h: a.h, p });
+      const vict = stealTargets(s, p, a.h);
+      log(s, '{p' + p + '} versetzt den Räuber.');
+      if (vict.length === 0) s.turn.mode = 'main';
+      else { s.turn.mode = 'steal'; s.turn.victims = vict; } // Opfer (auch nur eines) zieht man selbst verdeckt
+    },
+    steal(s, p, a) {
+      if (s.phase !== 'turn' || s.turn.mode !== 'steal') err('Falsche Phase');
+      if (!s.turn.victims.includes(a.victim)) err('Ungültig');
+      doSteal(s, p, a.victim, a.pick); s.turn.mode = 'main'; delete s.turn.victims;
+    },
+    buildRoad(s, p, a) {
+      const free = s.phase === 'turn' && s.turn.mode === 'roadBuilding';
+      if (!free) { needMain(s); needRolled(s); }
+      if (countPieces(s, p, 'road') >= LIMIT.road) err('Keine Strassen mehr im Vorrat.');
+      if (!canRoadAt(s, p, a.e)) err('Hier kann keine Strasse gebaut werden.');
+      if (!free) { if (!canPay(s.players[p].res, COST.road)) err('Nicht genug Rohstoffe.'); pay(s, p, COST.road); }
+      s.roads[a.e] = p; s.stats.builds[p]++;
+      event(s, { k: 'build', what: 'road', e: a.e, p });
+      log(s, '{p' + p + '} baut eine Strasse' + (free ? ' (gratis).' : '.'));
+      if (free) {
+        s.turn.freeRoads--;
+        if (s.turn.freeRoads <= 0 || !legalRoads(s, p).length || countPieces(s, p, 'road') >= LIMIT.road) { s.turn.mode = 'main'; delete s.turn.freeRoads; }
+      }
+      updateLongest(s);
+    },
+    endRoadBuilding(s, p) {
+      if (s.phase !== 'turn' || s.turn.mode !== 'roadBuilding') err('Falsche Phase');
+      s.turn.mode = 'main'; delete s.turn.freeRoads;
+    },
+    buildSettlement(s, p, a) {
+      needMain(s); needRolled(s);
+      if (countPieces(s, p, 'settlement') >= LIMIT.settlement) err('Alle 5 Siedlungen sind gebaut – baue zuerst eine Stadt.');
+      if (!canSettleAt(s, p, a.v, false)) err('Hier darf keine Siedlung stehen.');
+      if (!canPay(s.players[p].res, COST.settlement)) err('Nicht genug Rohstoffe.');
+      pay(s, p, COST.settlement); s.bld[a.v] = { p, city: false }; s.stats.builds[p]++;
+      log(s, '{p' + p + '} baut eine Siedlung.');
+      event(s, { k: 'build', what: 'settlement', v: a.v, p });
+      updateLongest(s);
+    },
+    buildCity(s, p, a) {
+      needMain(s); needRolled(s);
+      const b = s.bld[a.v];
+      if (!b || b.p !== p || b.city) err('Nur eigene Siedlungen können zur Stadt werden.');
+      if (countPieces(s, p, 'city') >= LIMIT.city) err('Keine Städte mehr im Vorrat.');
+      if (!canPay(s.players[p].res, COST.city)) err('Nicht genug Rohstoffe.');
+      pay(s, p, COST.city); b.city = true; s.stats.builds[p]++;
+      log(s, '{p' + p + '} baut eine Stadt.');
+      event(s, { k: 'build', what: 'city', v: a.v, p });
+    },
+    buyDev(s, p) {
+      needMain(s); needRolled(s);
+      if (!s.devDeck.length) err('Keine Entwicklungskarten mehr.');
+      if (!canPay(s.players[p].res, COST.dev)) err('Nicht genug Rohstoffe.');
+      pay(s, p, COST.dev);
+      const t = s.devDeck.pop();
+      s.players[p].dev.push({ t, turn: s.turnNo });
+      log(s, '{p' + p + '} kauft eine Entwicklungskarte.');
+      event(s, { k: 'dev', p, t });
+    },
+    playDev(s, p, a) {
+      if (s.phase !== 'turn' || s.turn.mode !== 'main') err('Jetzt nicht möglich.');
+      if (s.turn.devPlayed) err('Pro Zug nur eine Entwicklungskarte.');
+      const pl = s.players[p];
+      const idx = pl.dev.findIndex(d => d.t === a.t && d.turn !== s.turnNo);
+      if (a.t === 'vp') err('Siegpunktkarten bleiben verdeckt.');
+      if (idx < 0) err(pl.dev.some(d => d.t === a.t) ? 'Diese Karte hast du erst in diesem Zug gekauft.' : 'Diese Karte hast du nicht.');
+      if ((a.t === 'road' || a.t === 'yop' || a.t === 'mono') && false) needRolled(s);
+      pl.dev.splice(idx, 1); s.turn.devPlayed = true;
+      if (a.t === 'knight') {
+        pl.knights++;
+        log(s, '{p' + p + '} spielt einen Ritter.');
+        event(s, { k: 'play', p, t: 'knight' });
+        if (pl.knights >= 3 && (s.army === null || pl.knights > s.players[s.army].knights) && s.army !== p) {
+          s.army = p; log(s, '{p' + p + '} erhält die Grösste Rittermacht.');
+          event(s, { k: 'special', what: 'army', p });
+        }
+        s.turn.mode = 'robber';
+      } else if (a.t === 'road') {
+        log(s, '{p' + p + '} spielt Strassenbau.');
+        event(s, { k: 'play', p, t: 'road' });
+        const left = LIMIT.road - countPieces(s, p, 'road');
+        if (left > 0 && legalRoads(s, p).length) { s.turn.mode = 'roadBuilding'; s.turn.freeRoads = Math.min(2, left); }
+      } else if (a.t === 'yop') {
+        const want = a.res || [];
+        if (want.length !== 2 || !want.every(r => RES.includes(r))) err('Wähle 2 Rohstoffe.');
+        const g = zero();
+        for (const r of want) if (s.bank[r] > 0) { s.bank[r]--; pl.res[r]++; g[r]++; }
+        log(s, '{p' + p + '} spielt Erfindung: ' + fmtRes(g) + '.');
+        event(s, { k: 'play', p, t: 'yop' });
+      } else if (a.t === 'mono') {
+        const r = a.res; if (!RES.includes(r)) err('Wähle einen Rohstoff.');
+        let n = 0;
+        s.players.forEach((o, i) => { if (i !== p) { n += o.res[r]; pl.res[r] += o.res[r]; o.res[r] = 0; } });
+        log(s, '{p' + p + '} spielt Monopol auf ' + RES_DE[r] + ' und erhält ' + n + ' Karten.');
+        event(s, { k: 'play', p, t: 'mono', res: r, n });
+      }
+    },
+    bankTrade(s, p, a) {
+      needMain(s); needRolled(s);
+      const { give, get } = a;
+      if (!RES.includes(give) || !RES.includes(get) || give === get) err('Ungültiger Tausch');
+      const ratio = bankRatio(s, p, give);
+      if (s.players[p].res[give] < ratio) err('Du brauchst ' + ratio + '× ' + RES_DE[give] + '.');
+      if (s.bank[get] < 1) err('Die Bank hat kein ' + RES_DE[get] + ' mehr.');
+      s.players[p].res[give] -= ratio; s.bank[give] += ratio; s.bank[get]--; s.players[p].res[get]++;
+      s.turn.bankTrades = (s.turn.bankTrades || 0) + 1;
+      log(s, '{p' + p + '} tauscht ' + ratio + '× {r:' + give + '} gegen 1× {r:' + get + '} mit der Bank.');
+    },
+    offer(s, p, a) {
+      needMain(s); needRolled(s);
+      const give = cleanRes(a.give), get = cleanRes(a.get);
+      if (!total(give) || !total(get)) err('Gib und verlange mindestens eine Karte.');
+      if (!canPay(s.players[p].res, give)) err('So viele Karten hast du nicht.');
+      s.trade = { id: (s.trade ? s.trade.id : 0) + 1 + Math.floor(rnd(s) * 1000), from: p, give, get, to: a.to == null ? null : a.to };
+      log(s, '{p' + p + '} bietet ' + fmtRes(give) + ' für ' + fmtRes(get) + '.');
+    },
+    cancelOffer(s) { s.trade = null; },
+    acceptOffer(s, p, a) {
+      // a: {with, give, get} aus Sicht des aktiven Spielers (give = was der aktive Spieler abgibt)
+      needMain(s); needRolled(s);
+      const o = a.with; if (o === p || !s.players[o]) err('Ungültig');
+      const give = cleanRes(a.give), get = cleanRes(a.get);
+      if (!total(give) || !total(get)) err('Leerer Handel');
+      if (!canPay(s.players[p].res, give)) err('Dir fehlen Karten für diesen Handel.');
+      if (!canPay(s.players[o].res, get)) err('{p' + o + '} hat die Karten nicht mehr.');
+      for (const r of RES) { s.players[p].res[r] += get[r] - give[r]; s.players[o].res[r] += give[r] - get[r]; }
+      s.trade = null;
+      log(s, '{p' + p + '} handelt mit {p' + o + '}: ' + fmtRes(give) + ' gegen ' + fmtRes(get) + '.');
+      event(s, { k: 'trade', p, o });
+    },
+    undo(s, p) {
+      if (!s.undo || s.undo.p !== p) err('Nichts rückgängig zu machen.');
+      const prev = s.undo.state;
+      for (const k of Object.keys(s)) delete s[k];
+      Object.assign(s, prev); s.undo = null;
+      log(s, '{p' + p + '} nimmt den letzten Bau zurück.');
+    },
+    endTurn(s, p, a, now) {
+      needMain(s); needRolled(s);
+      s.trade = null;
+      const i = s.turnOrder.indexOf(p);
+      const ni = (i + 1) % s.turnOrder.length;
+      if (ni === 0) pushVpHist(s);
+      s.cur = s.turnOrder[ni]; s.turnNo++; s.turn = newTurn();
+      event(s, { k: 'turn', p: s.cur });
+    }
+  };
+
+  function cleanRes(r) { const o = zero(); for (const k of RES) o[k] = Math.max(0, Math.floor((r && r[k]) || 0)); return o; }
+  function needMain(s) { if (s.phase !== 'turn' || s.turn.mode !== 'main') err('Jetzt nicht möglich.'); }
+  function needRolled(s) { if (!s.turn.rolled) err('Zuerst würfeln.'); }
+  function newTurn() { return { rolled: false, dice: null, devPlayed: false, mode: 'main' }; }
+  function fmtRes(g) { const parts = RES.filter(r => g[r]).map(r => g[r] + '× {r:' + r + '}'); return parts.length ? parts.join(', ') : 'nichts'; }
+
+  function startSetup(s) {
+    const o = s.turnOrder;
+    let seq;
+    seq = o.map(p => ({ p })).concat(o.slice().reverse().map(p => ({ p, second: true })));
+    s.phase = 'setup'; s.setup = { seq, i: 0, stage: 'settle', lastV: null };
+  }
+
+  function produce(s, sum) {
+    const want = {}; // res -> {p: n}
+    const hexes = [];
+    GEO.land.forEach(h => {
+      if (s.board.num[h] !== sum || s.board.robber === h) return;
+      hexes.push(h);
+      const r = TERRAIN_RES[s.board.terrain[h]];
+      for (const v of GEO.H[h].v) {
+        const b = s.bld[v]; if (!b || b.p === 'N') continue;
+        want[r] = want[r] || {}; want[r][b.p] = (want[r][b.p] || 0) + (b.city ? 2 : 1);
+      }
+    });
+    const gains = {};
+    let blockedHex = null;
+    GEO.land.forEach(h => { if (s.board.num[h] === sum && s.board.robber === h) blockedHex = h; });
+    for (const r in want) {
+      const tot = Object.values(want[r]).reduce((x, y) => x + y, 0);
+      const ps = Object.keys(want[r]);
+      if (tot <= s.bank[r]) {
+        for (const p of ps) give(p, r, want[r][p]);
+      } else if (ps.length === 1) {
+        if (s.bank[r] > 0) give(ps[0], r, s.bank[r]);
+        log(s, 'Der Vorrat an {r:' + r + '} reicht nicht ganz.');
+      } else log(s, 'Der Vorrat an {r:' + r + '} reicht nicht für alle – niemand erhält ' + RES_DE[r] + '.');
+    }
+    function give(p, r, n) {
+      p = +p; s.bank[r] -= n; s.players[p].res[r] += n; s.stats.got[p] += n;
+      (gains[p] = gains[p] || zero())[r] += n;
+    }
+    for (const p in gains) log(s, '{p' + p + '} erhält ' + fmtRes(gains[p]) + '.');
+    if (!Object.keys(gains).length) log(s, 'Niemand erhält Rohstoffe.');
+    event(s, { k: 'prod', sum, gains, hexes, blocked: blockedHex });
+  }
+
+  function isProtected(s, i) { return s.opts.friendly && vpOf(s, i, false) <= 2; }
+  function robberTargets(s, p) {
+    const all = GEO.land.filter(h => h !== s.board.robber);
+    if (!s.opts.friendly) return all;
+    const ok = all.filter(h => !GEO.H[h].v.some(v => { const b = s.bld[v]; return b && b.p !== 'N' && b.p !== p && isProtected(s, b.p); }));
+    return ok.length ? ok : all;
+  }
+  function stealTargets(s, p, h) {
+    const set = new Set();
+    for (const v of GEO.H[h].v) { const b = s.bld[v]; if (b && b.p !== 'N' && b.p !== p && total(s.players[b.p].res) > 0 && !isProtected(s, b.p)) set.add(b.p); }
+    return [...set];
+  }
+  function doSteal(s, p, victim, pick) {
+    const vr = s.players[victim].res;
+    const pool = []; RES.forEach(r => { for (let i = 0; i < vr[r]; i++) pool.push(r); });
+    if (!pool.length) return;
+    shuffle(pool, () => rnd(s)); // verdeckt gemischt – die gewählte Position bleibt zufällig
+    const k = Number.isInteger(pick) && pick >= 0 ? pick % pool.length : Math.floor(rnd(s) * pool.length);
+    const r = pool[k];
+    vr[r]--; s.players[p].res[r]++;
+    s.stats.stole[p]++; s.stats.lost[victim]++;
+    log(s, '{p' + p + '} raubt {p' + victim + '} eine Karte.');
+    event(s, { k: 'steal', p, victim, r, n: pool.length, pick: k });
+  }
+  function harborsOf(s, p) {
+    const set = new Set();
+    for (const h of s.board.harbors) {
+      const e = GEO.E[h.e];
+      for (const v of [e.a, e.b]) if (s.bld[v] && s.bld[v].p === p) set.add(h.type);
+    }
+    return set;
+  }
+  function bankRatio(s, p, r) {
+    const hs = harborsOf(s, p);
+    if (hs.has(r)) return 2;
+    if (hs.has('any')) return 3;
+    return 4;
+  }
+  function effectiveRatio(s, p, r) {
+    return bankRatio(s, p, r);
+  }
+
+  /* ---------- Bewertung von Kreuzungen (Tipps & Computer) ---------- */
+  function vertexScore(s, v, p) {
+    let sc = 0; const seen = new Set();
+    for (const h of GEO.V[v].hexes) {
+      const n = s.board.num[h]; if (!n) continue;
+      let pip = PIPS[n]; if (s.board.robber === h) pip *= 0.4;
+      sc += pip; seen.add(TERRAIN_RES[s.board.terrain[h]]);
+    }
+    sc += seen.size * 1.2;
+    if (p !== undefined && p !== null) {
+      const have = new Set();
+      for (const vv in s.bld) if (s.bld[vv].p === p) GEO.V[vv].hexes.forEach(h => have.add(TERRAIN_RES[s.board.terrain[h]]));
+      seen.forEach(r => { if (r && !have.has(r)) sc += 1.5; });
+    }
+    for (const h of s.board.harbors) { const e = GEO.E[h.e]; if (e.a === v || e.b === v) sc += h.type === 'any' ? 1 : 0.8; }
+    return sc;
+  }
+  function topStartSpots(s, n) {
+    return legalSettlements(s, -9, true).map(v => [v, vertexScore(s, v)]).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+  }
+
+  root_export({
+    RES, RES_DE, DEV_DE, COST, LIMIT, PIPS, TERRAIN_RES, GEO,
+    createGame, apply, actor, vpOf, total, canPay, legalSettlements, legalRoads, legalCities,
+    robberTargets, stealTargets, bankRatio, effectiveRatio, harborsOf, longestFor, countPieces,
+    vertexScore, topStartSpots, defaultOpts, genBoard, zero, clone, rnd, isProtected
+  });
+  function root_export(obj) {
+    if (typeof module !== 'undefined' && module.exports) module.exports = obj; else root.G = obj;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
