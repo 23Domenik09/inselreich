@@ -186,6 +186,8 @@
     s += `<linearGradient id="gSide" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c79a55"/><stop offset=".5" stop-color="#8a6230"/><stop offset="1" stop-color="#4a3216"/></linearGradient>` +
       `<radialGradient id="gLightGrad" cx=".32" cy=".25" r=".85"><stop offset="0" stop-color="#fff2cf" stop-opacity=".16"/><stop offset=".55" stop-color="#fff2cf" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`;
     s += `<linearGradient id="gRim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d58e"/><stop offset=".5" stop-color="#b98a45"/><stop offset="1" stop-color="#7a5528"/></linearGradient>`;
+    const BO = root.IMG_BOATS;
+    if (BO) s += `<mask id="shipSailMask" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-.3" y="-.6" width=".6" height=".9"><image href="${BO.shipMask}" x="-.223" y="-.5" width=".446" height=".7"/></mask>`;
     for (const k in ICONS) s += `<symbol id="i-${k}" viewBox="-10 -10 20 20" overflow="visible">${ICONS[k]}</symbol>`;
     s += `</defs></svg>`;
     return s;

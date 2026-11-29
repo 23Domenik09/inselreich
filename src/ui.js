@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.3.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.4.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -590,7 +590,9 @@ function drawStatic() {
     const mx = (va.x + vb.x) / 2, my = (va.y + vb.y) / 2;
     const bx = sh.x + (mx - sh.x) * .15, by = sh.y + (my - sh.y) * .15;
     const pier = (v) => { const px = v.x + (bx - v.x) * .55, py = v.y + (by - v.y) * .55; return `<line x1="${v.x.toFixed(3)}" y1="${v.y.toFixed(3)}" x2="${px.toFixed(3)}" y2="${py.toFixed(3)}" stroke="#5a3a1c" stroke-width=".13" stroke-linecap="round"/><line x1="${v.x.toFixed(3)}" y1="${v.y.toFixed(3)}" x2="${px.toFixed(3)}" y2="${py.toFixed(3)}" stroke="#b07a45" stroke-width=".08" stroke-linecap="round" stroke-dasharray=".06 .03"/>`; };
-    hb += `<g class="harb">${pier(va)}${pier(vb)}<g transform="translate(${bx.toFixed(3)} ${by.toFixed(3)})"><circle r=".36" fill="rgba(0,0,0,.3)" cy=".04"/><circle r=".35" fill="#f6ead0" stroke="#8b6b43" stroke-width=".025"/>` +
+    const BH = window.IMG_BOATS, jx = mx + (sh.x - mx) * .32, jy = my + (sh.y - my) * .32;
+    const jetty = BH ? `<image href="${BH.harbor}" x="${(jx - .5).toFixed(3)}" y="${(jy - .42).toFixed(3)}" width="1" height=".81"/>` : pier(va) + pier(vb);
+    hb += `<g class="harb">${jetty}<g transform="translate(${bx.toFixed(3)} ${by.toFixed(3)}) scale(${BH ? .9 : 1})"><circle r=".36" fill="rgba(0,0,0,.3)" cy=".04"/><circle r=".35" fill="#f6ead0" stroke="#8b6b43" stroke-width=".025"/>` +
       (hr.type !== 'any' && window.IMG ? `<rect x="-.135" y="-.29" width=".27" height=".38" rx=".03" fill="#efe0bd" stroke="#8b6b43" stroke-width=".015"/><image href="${IMG.cards[hr.type]}" x="-.115" y="-.27" width=".23" height=".34" preserveAspectRatio="xMidYMid slice"/>` : `<use href="#i-${hr.type}" x="-.2" y="-.29" width=".4" height=".4"/>`) +
       `<text y=".24" text-anchor="middle" font-family="Alegreya Sans,sans-serif" font-weight="900" font-size=".16" fill="#5a3a1c">${hr.type === 'any' ? '3:1' : '2:1'}</text></g></g>`;
   });
@@ -641,6 +643,11 @@ function renderPieces(dropKeys) {
 
 
 function shipSVG(col, pirate) {
+  const B = window.IMG_BOATS;
+  if (B) {
+    if (pirate) return `<g class="shippc"><ellipse cx="0" cy=".19" rx=".25" ry=".06" fill="rgba(0,0,0,.4)"/><image href="${B.pirate}" x="-.23" y="-.5" width=".46" height=".7"/></g>`;
+    return `<g class="shippc"><ellipse cx="0" cy=".19" rx=".24" ry=".06" fill="rgba(0,0,0,.35)"/><image href="${B.ship}" x="-.223" y="-.5" width=".446" height=".7"/><rect x="-.223" y="-.5" width=".446" height=".7" fill="${col}" mask="url(#shipSailMask)" style="mix-blend-mode:multiply" opacity=".88"/></g>`;
+  }
   const sail = pirate ? '#1a1410' : col, stroke = pirate ? '#000' : 'rgba(0,0,0,.55)';
   return `<g class="shippc"><ellipse cx="0" cy=".16" rx=".3" ry=".07" fill="rgba(0,0,0,.35)"/><path d="M-.3 .02 L.3 .02 L.22 .15 Q0 .2 -.22 .15 Z" fill="#6b4422" stroke="#2a1606" stroke-width=".02"/><path d="M0 -.38 V.03" stroke="#2a1606" stroke-width=".03"/><path d="M.02 -.36 Q.24 -.18 .02 -.02 Z" fill="${sail}" stroke="${stroke}" stroke-width=".02"/><path d="M-.02 -.3 Q-.19 -.15 -.02 -.03 Z" fill="${sail}" stroke="${stroke}" stroke-width=".02" opacity=".9"/>${pirate ? '<circle cx=".09" cy="-.2" r=".035" fill="#fff"/>' : `<path d="M0 -.38 L.12 -.34 L0 -.3 Z" fill="${col}"/>`}</g>`;
 }
