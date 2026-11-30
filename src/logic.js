@@ -213,6 +213,11 @@
   }
   const bag = obj => [].concat(...Object.keys(obj || {}).map(t => Array(obj[t]).fill(t)));
   const GOLD_NUMS = [2, 3, 11, 12];
+  function islandsVaried(terrain) {
+    const cnt = {};
+    for (const h of GEO.land) { const k = GEO.H[h].isl + ':' + terrain[h]; cnt[k] = (cnt[k] || 0) + 1; if (cnt[k] > 2) return false; }
+    return true;
+  }
   function genSeaBoard(seed, fair) {
     const M = GEO.mat, rand = mulberry(seed);
     const terrain = GEO.H.map(h => (h.land ? null : 'sea')), num = GEO.H.map(() => 0);
@@ -221,8 +226,11 @@
     let ok = false, tries = 0;
     while (!ok && tries < 20000) {
       if (tries % 200 === 0) {
-        const th = shuffle(bag(M.home), rand); homeH.forEach((h, k) => { terrain[h] = th[k]; });
-        const ti = shuffle(bag(M.isl), rand); islH.forEach((h, k) => { terrain[h] = ti[k]; });
+        for (let t = 0; t < 2000; t++) { // keine Insel mit demselben Landschaftstyp mehr als 2×
+          const th = shuffle(bag(M.home), rand); homeH.forEach((h, k) => { terrain[h] = th[k]; });
+          const ti = shuffle(bag(M.isl), rand); islH.forEach((h, k) => { terrain[h] = ti[k]; });
+          if (islandsVaried(terrain)) break;
+        }
       }
       const numbered = homeH.concat(visH).filter(h => terrain[h] !== 'desert' && terrain[h] !== 'gold');
       const cs = shuffle(chipPool(numbered.length), rand);
@@ -414,8 +422,11 @@
       if (s.board.terrain[n] !== 'fog') continue;
       const k = GEO.H[n].isl, hexes = GEO.land.filter(i => GEO.H[i].isl === k && s.board.terrain[i] === 'fog');
       let r = null;
+      const seen = {};
       for (const i of hexes) {
-        const t = s.board.fogStack.pop() || 'forest';
+        const st = s.board.fogStack; let j = st.length - 1;
+        while (j > 0 && (seen[st[j]] || 0) >= 2) j--; // höchstens 2× derselbe Typ pro Insel
+        const t = st.length ? st.splice(j, 1)[0] : 'forest'; seen[t] = (seen[t] || 0) + 1;
         s.board.terrain[i] = t;
         s.board.num[i] = t === 'desert' ? 0 : t === 'gold' ? (s.board.goldChips.pop() || 12) : (s.board.fogChips.pop() || 6);
         if (t === 'desert' && !(s.board.robber >= 0)) s.board.robber = i;

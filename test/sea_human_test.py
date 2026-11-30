@@ -39,7 +39,10 @@ async def main():
         n1 = await pg.evaluate("__A.S.fleet.filter(b=>b.p===__A.me).length")
         # 2) Schiff antippen und segeln
         await pg.evaluate("()=>{const o=document.querySelector('#evcard'); if(o) o.remove();}")
-        sp = await pg.evaluate(center, '#gRoad [data-ship]')
+        # wie ein Mensch: Menü „Schiff segeln“, dann das (hervorgehobene) Schiff antippen
+        if w < 700 and not await pg.evaluate("!!document.querySelector('#bmenu.open')"): await pg.click('[data-act=bmenu]', force=True); await pg.wait_for_timeout(300)
+        await pg.click('[data-act=build][data-k=moveShip]', force=True); await pg.wait_for_timeout(400)
+        sp = await pg.evaluate(center, '#gHi [data-h]')
         await pg.mouse.click(*sp); await pg.wait_for_timeout(500)
         picked = await pg.evaluate("__A.shipFrom")
         if picked is None: print('Hinweis: Schiff per Tippen nicht gewählt', sp)

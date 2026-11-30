@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.4.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.4.1'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -1049,6 +1049,7 @@ function confirmSel() {
   if (s.phase === 'setup') { if (sel.v !== undefined) dispatch({ type: 'setupSettle', v: sel.v }); else dispatch({ type: 'setupRoad', e: sel.e }); return; }
   if (s.turn.mode === 'robber') { dispatch({ type: 'moveRobber', h: sel.h }); return; }
   if (s.turn.mode === 'roadBuilding') { dispatch({ type: 'buildRoad', e: sel.e }); return; }
+  if (A.build === 'moveShip' && A.shipFrom == null && sel.h !== undefined && s.fleet) { const b = s.fleet.find(x => x.h === sel.h && x.p === A.me); if (b) { A.shipFrom = b.id; A.sel = null; render(); } return; }
   if (A.build === 'moveShip' && A.shipFrom != null) { const id = A.shipFrom; A.shipFrom = null; A.build = null; dispatch({ type: 'moveShip', id, to: sel.h }); return; }
   const k = A.build; A.build = null;
   if (k === 'ship') dispatch({ type: 'buildShip', h: sel.h });
@@ -1075,6 +1076,10 @@ function boardClick(target) {
   else if (ve && t.v.includes(+ve.dataset.v)) sel = { v: +ve.dataset.v };
   else if (he && t.h.includes(+he.dataset.h)) sel = { h: +he.dataset.h };
   if (!sel) { if (A.sel) { A.sel = null; renderHighlights(); renderConfirm(); } return; }
+  if (sel.h !== undefined && A.build === 'moveShip' && A.shipFrom == null && A.S.fleet) { // Schiff auswählen → sofort Ziele zeigen
+    const b = A.S.fleet.find(x => x.h === sel.h && x.p === A.me);
+    if (b) { A.shipFrom = b.id; A.sel = null; Snd.tick(); render(); return; }
+  }
   const same = A.sel && JSON.stringify(A.sel) === JSON.stringify(sel);
   A.sel = sel; Snd.tick();
   if (same) { confirmSel(); return; }
