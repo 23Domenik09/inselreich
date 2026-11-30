@@ -1609,17 +1609,20 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
     const R = s.board.route || GEO.route; if (!s.fleet || !R || !R.length) return;
     let i = R.indexOf(s.board.pirate); if (i < 0) i = 0;
     const h = R[(i + steps) % R.length]; s.board.pirate = h;
-    const hit = new Set();
+    const hit = new Set(), passed = [];
     for (const v of hexVs(h)) { const b = s.bld[v]; if (b && b.p !== 'N') hit.add(b.p); }
     for (const b of s.fleet) if (b.h === h) hit.add(b.p);
+    for (let k = 1; k < steps; k++) { const ph = R[(i + k) % R.length]; for (const b of s.fleet) if (b.h === ph && ph !== h) passed.push(b.p); } // überfahrene Schiffe
     const lost = [];
-    for (const p of [...hit].sort((x, y) => x - y)) {
+    const rob = (p, why) => {
       const pl = s.players[p], pool = []; RES.forEach(r => { for (let k = 0; k < pl.res[r]; k++) pool.push(r); });
-      if (!pool.length) continue;
+      if (!pool.length) return;
       const r = pool[Math.floor(rnd(s) * pool.length)]; pl.res[r]--; s.bank[r]++; s.stats.lost[p]++; lost.push(p);
-      log(s, '🏴‍☠️ Die Piraten plündern {p' + p + '}: 1 Karte geht an die Bank.');
-    }
-    if (!lost.length) log(s, '🏴‍☠️ Das Piratenschiff segelt weiter' + (hit.size ? ' – bei ' + [...hit].map(x => '{p' + x + '}').join(', ') + ' gibt es nichts zu holen.' : '.'));
+      log(s, '🏴‍☠️ Die Piraten plündern {p' + p + '}' + why + ': 1 Karte geht an die Bank.');
+    };
+    for (const p of passed) rob(p, ' (Schiff überfahren)');
+    for (const p of [...hit].sort((x, y) => x - y)) rob(p, '');
+    if (!lost.length) log(s, '🏴‍☠️ Das Piratenschiff segelt weiter' + (hit.size || passed.length ? ' – bei ' + [...new Set([...hit, ...passed])].map(x => '{p' + x + '}').join(', ') + ' gibt es nichts zu holen.' : '.'));
     event(s, { k: 'pirate', h, lost, steps });
   }
   function costOf(s, kind) {
@@ -2814,7 +2817,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.5.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.5.1'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -3781,7 +3784,7 @@ function helpHTML() {
   <p>Ziel: Als Erste oder Erster <b>${A.S ? A.S.opts.vp : 10} Siegpunkte</b> im eigenen Zug erreichen.</p>
   <h4>Ablauf</h4><ul><li>Zu Beginn wird die Reihenfolge ausgewürfelt (höchste Zahl beginnt).</li><li>Gründung: Jeder setzt eine Siedlung mit Strasse, dann in umgekehrter Reihenfolge eine zweite. Für jede Startsiedlung gibt es sofort je 1 Rohstoff pro angrenzendem Landfeld.</li><li>Im Zug: würfeln → alle mit Siedlungen an Feldern dieser Zahl erhalten Rohstoffe (Stadt = 2) → handeln und bauen → Zug beenden.</li></ul>
   <h4>Inselgrösse</h4><ul><li><b>Normal:</b> 19 Landfelder, 2–4 Spieler.</li><li><b>Gross:</b> 30 Landfelder, 2–6 Spieler, mehr Rohstoffe (je 24) und 34 Entwicklungskarten. Mehr Platz zum Ausbreiten.</li><li><b>Extra-Bauphase</b> (bei 5–6 Spielern): Nach jedem Zug dürfen alle anderen der Reihe nach bauen oder Karten kaufen – aber nicht handeln und keine Karten ausspielen. Mit „Fertig gebaut“ ist der Nächste dran.</li></ul>
-  <h4>Seefahrt-Modus (Inselwelt)</h4><ul><li>Die Welt besteht aus vielen <b>kleinen Inseln</b> (2–4 Felder). Grüne <b>Startinseln</b> darfst du für deine beiden Startsiedlungen frei wählen; die übrigen Inseln erreichst du nur per Schiff.</li><li><b>Expeditionsschiff</b> (2 Holz, 1 Wolle, 1 Getreide): wird auf ein freies Meerfeld neben deiner Siedlung oder Stadt gesetzt. Höchstens 3 Schiffe gleichzeitig.</li><li><b>Segeln:</b> Jedes Schiff fährt pro Zug bis zu 3 Meerfelder weit (Tipp: Schiff antippen). Liegt es an einer Küste, darfst du dort zum normalen Preis eine <b>Siedlung</b> bauen – die Siedler gehen an Land und das Schiff ist verbraucht.</li><li><b>Entdecker-Bonus</b> (+2 Punkte, statt Längster Handelsstrasse): Wer auf den meisten Inseln Siedlungen oder Städte hat (mindestens 3), bekommt ihn. Bei Gleichstand behält ihn der bisherige Besitzer.</li><li><b>Goldfluss</b> (nur auf den fernen Inseln, höchstens 2, nur Zahlen 2, 3, 11 und 12): bringt einen Rohstoff nach Wahl (Stadt: zwei).</li><li><b>Piratenschiff:</b> Fährt zu Beginn jeder Runde 2 Felder auf seiner roten Route weiter. Wer an seinem neuen Meerfeld eine Siedlung, Stadt oder ein Schiff hat, gibt 1 zufällige Karte an die Bank ab. Schiffe können nicht durch das Piratenfeld fahren. Die 7 versetzt nur noch den Räuber.</li><li><b>Inselwelt im Nebel:</b> Die fernen Inseln sind verborgen. Kommt ein Schiff daneben, wird die ganze Insel aufgedeckt und du erhältst 1 Rohstoff davon.</li></ul>
+  <h4>Seefahrt-Modus (Inselwelt)</h4><ul><li>Die Welt besteht aus vielen <b>kleinen Inseln</b> (2–4 Felder). Grüne <b>Startinseln</b> darfst du für deine beiden Startsiedlungen frei wählen; die übrigen Inseln erreichst du nur per Schiff.</li><li><b>Expeditionsschiff</b> (2 Holz, 1 Wolle, 1 Getreide): wird auf ein freies Meerfeld neben deiner Siedlung oder Stadt gesetzt. Höchstens 3 Schiffe gleichzeitig.</li><li><b>Segeln:</b> Jedes Schiff fährt pro Zug bis zu 3 Meerfelder weit (Tipp: Schiff antippen). Liegt es an einer Küste, darfst du dort zum normalen Preis eine <b>Siedlung</b> bauen – die Siedler gehen an Land und das Schiff ist verbraucht.</li><li><b>Entdecker-Bonus</b> (+2 Punkte, statt Längster Handelsstrasse): Wer auf den meisten Inseln Siedlungen oder Städte hat (mindestens 3), bekommt ihn. Bei Gleichstand behält ihn der bisherige Besitzer.</li><li><b>Goldfluss</b> (nur auf den fernen Inseln, höchstens 2, nur Zahlen 2, 3, 11 und 12): bringt einen Rohstoff nach Wahl (Stadt: zwei).</li><li><b>Piratenschiff:</b> Fährt zu Beginn jeder Runde 2 Felder auf seiner roten Route weiter. Wer an seinem neuen Meerfeld eine Siedlung, Stadt oder ein Schiff hat, gibt 1 zufällige Karte an die Bank ab – ebenso jedes Schiff, über das er unterwegs hinwegfährt. Schiffe können nicht durch das Piratenfeld fahren. Die 7 versetzt nur noch den Räuber.</li><li><b>Inselwelt im Nebel:</b> Die fernen Inseln sind verborgen. Kommt ein Schiff daneben, wird die ganze Insel aufgedeckt und du erhältst 1 Rohstoff davon.</li></ul>
   <h4>Ereigniskarten (Option)</h4><p>Sind sie eingeschaltet, kann zu Beginn jeder Runde eine Karte gezogen werden (bei „selten“ etwa jede dritte Runde). Sie gilt bis zum Ende der Runde; das aktuelle Ereignis steht oben in der Hinweiszeile und lässt sich antippen.</p><ul>${Object.keys(G.EVENTS).map(k => `<li><b>${G.EVENTS[k].t}${G.EVENTS[k].sea ? ' (nur Seefahrt)' : ''}:</b> ${G.EVENTS[k].d}</li>`).join('')}</ul>
   <h4>Baukosten</h4>
   <div class="costrow"><span>Strasse (0 P.)</span>${miniRes(COST.road)}</div><div class="costrow"><span>Siedlung (1 P.)</span>${miniRes(COST.settlement)}</div><div class="costrow"><span>Stadt (2 P.)</span>${miniRes(COST.city)}</div><div class="costrow"><span>Entwicklungskarte</span>${miniRes(COST.dev)}</div>
@@ -4090,7 +4093,7 @@ async function animate(ev) {
     case 'win': Snd.win(); confetti(); break;
     case 'evcard': await showEventCard(ev.card, ev.gains); break;
     case 'reveal': drawStatic(); glowHex(ev.h); Snd.card(); toast(`${pTag(ev.p)} entdeckt: ${({ sea: 'offenes Meer', forest: 'Wald', pasture: 'Weide', fields: 'Ackerland', hills: 'Hügelland', mountains: 'Gebirge', gold: 'Goldfluss', desert: 'Wüste' })[ev.t] || ''}`); await wait(350); break;
-    case 'pirate': glowHex(ev.h); if (ev.lost && ev.lost.length) { Snd.noise(0.4, 0.25, 0, 300); toast(`🏴‍☠️ Die Piraten plündern ${ev.lost.map(pTag).join(', ')} – je 1 Karte an die Bank.`); await wait(500); } break;
+    case 'pirate': glowHex(ev.h); if (ev.lost && ev.lost.length) { Snd.noise(0.4, 0.25, 0, 300); toast(`🏴‍☠️ Die Piraten plündern ${[...new Set(ev.lost)].map(pTag).join(', ')} – ${ev.lost.length > 1 ? 'je ' : ''}1 Karte an die Bank${ev.lost.length > new Set(ev.lost).size ? ' (auch für überfahrene Schiffe)' : ''}.`); await wait(500); } break;
     case 'disc': banner(`${esc(pname(ev.p))} entdeckt eine neue Insel! +2`); Snd.turn(); break;
   }
 }

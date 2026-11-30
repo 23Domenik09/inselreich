@@ -956,17 +956,20 @@
     const R = s.board.route || GEO.route; if (!s.fleet || !R || !R.length) return;
     let i = R.indexOf(s.board.pirate); if (i < 0) i = 0;
     const h = R[(i + steps) % R.length]; s.board.pirate = h;
-    const hit = new Set();
+    const hit = new Set(), passed = [];
     for (const v of hexVs(h)) { const b = s.bld[v]; if (b && b.p !== 'N') hit.add(b.p); }
     for (const b of s.fleet) if (b.h === h) hit.add(b.p);
+    for (let k = 1; k < steps; k++) { const ph = R[(i + k) % R.length]; for (const b of s.fleet) if (b.h === ph && ph !== h) passed.push(b.p); } // überfahrene Schiffe
     const lost = [];
-    for (const p of [...hit].sort((x, y) => x - y)) {
+    const rob = (p, why) => {
       const pl = s.players[p], pool = []; RES.forEach(r => { for (let k = 0; k < pl.res[r]; k++) pool.push(r); });
-      if (!pool.length) continue;
+      if (!pool.length) return;
       const r = pool[Math.floor(rnd(s) * pool.length)]; pl.res[r]--; s.bank[r]++; s.stats.lost[p]++; lost.push(p);
-      log(s, '🏴‍☠️ Die Piraten plündern {p' + p + '}: 1 Karte geht an die Bank.');
-    }
-    if (!lost.length) log(s, '🏴‍☠️ Das Piratenschiff segelt weiter' + (hit.size ? ' – bei ' + [...hit].map(x => '{p' + x + '}').join(', ') + ' gibt es nichts zu holen.' : '.'));
+      log(s, '🏴‍☠️ Die Piraten plündern {p' + p + '}' + why + ': 1 Karte geht an die Bank.');
+    };
+    for (const p of passed) rob(p, ' (Schiff überfahren)');
+    for (const p of [...hit].sort((x, y) => x - y)) rob(p, '');
+    if (!lost.length) log(s, '🏴‍☠️ Das Piratenschiff segelt weiter' + (hit.size || passed.length ? ' – bei ' + [...new Set([...hit, ...passed])].map(x => '{p' + x + '}').join(', ') + ' gibt es nichts zu holen.' : '.'));
     event(s, { k: 'pirate', h, lost, steps });
   }
   function costOf(s, kind) {
