@@ -21,13 +21,13 @@
   function goals(s, p) {
     const g = [];
     const cities = G.legalCities(s, p);
-    if (cities.length && G.countPieces(s, p, 'city') < 4) g.push({ kind: 'city', cost: COST.city, w: 10 });
+    if (cities.length && true) g.push({ kind: 'city', cost: COST.city, w: 10 });
     const settles = G.legalSettlements(s, p, false);
-    if (settles.length && G.countPieces(s, p, 'settlement') < 5) g.push({ kind: 'settlement', cost: COST.settlement, w: 9 });
+    if (settles.length) g.push({ kind: 'settlement', cost: COST.settlement, w: 9 });
     if (s.devDeck.length) g.push({ kind: 'dev', cost: COST.dev, w: settles.length ? 4 : 6 });
-    if (!settles.length && G.countPieces(s, p, 'road') < 15 && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 7 });
-    else if (G.countPieces(s, p, 'road') < 15 && s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 3 });
-    if (s.fleet && G.countPieces(s, p, 'ship') < (lvl(s, p) === 'hard' ? 2 : 1) && G.countPieces(s, p, 'settlement') < 5 && shipTarget(s, p) !== null) {
+    if (!settles.length && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 7 });
+    else if (s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 3 });
+    if (s.fleet && G.countPieces(s, p, 'ship') < (lvl(s, p) === 'hard' ? 2 : 1) && shipTarget(s, p) !== null) {
       const viaRoad = settles.some(v => GEO.V[v].edges.some(e => s.roads[e] === p));
       g.push({ kind: 'ship', cost: G.costOf(s, 'ship'), w: viaRoad ? (s.board.terrain.includes('fog') ? 8.5 : 5) : 9.5 });
     }
@@ -171,7 +171,7 @@
       const armyClose = (L === 'hard' ? me.knights >= 1 : me.knights >= 2) && (s.army === null || (s.army !== p && me.knights + 1 > s.players[s.army].knights));
       if (hasK && !t.rolled && (robberOnMe || armyClose)) return { type: 'playDev', t: 'knight' };
       if (t.rolled) {
-        if (playable.some(d => d.t === 'road') && G.legalRoads(s, p).length && G.countPieces(s, p, 'road') <= 13) return { type: 'playDev', t: 'road' };
+        if (playable.some(d => d.t === 'road') && G.legalRoads(s, p).length ) return { type: 'playDev', t: 'road' };
         if (playable.some(d => d.t === 'mono')) {
           let br = null, bn = 0;
           for (const r of RES) { const n = s.players.reduce((a, o, i) => a + (i === p ? 0 : o.res[r]), 0); if (n > bn) { bn = n; br = r; } }

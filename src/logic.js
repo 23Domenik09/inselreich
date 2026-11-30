@@ -12,7 +12,7 @@
     dev: { wool: 1, grain: 1, ore: 1 },
     ship: { wood: 2, wool: 1, grain: 1 }
   };
-  const LIMIT = { road: 15, settlement: 5, city: 4, ship: 3 };
+  const LIMIT = { road: Infinity, settlement: Infinity, city: Infinity, ship: Infinity }; // keine Begrenzung (Hausregel)
   const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
   const DEV_DE = { knight: 'Ritter', road: 'Strassenbau', yop: 'Erfindung', mono: 'Monopol', vp: 'Siegpunkt' };
   /* ---------- Ereigniskarten (gelten jeweils eine Runde) ---------- */
@@ -73,9 +73,9 @@
     [[[1, -3], [0, -2]], false], [[[1, -5], [0, -5]], false], [[[4, -2], [5, -3]], false], [[[-4, 5], [-4, 4], [-5, 5]], false], [[[0, 2], [0, 1]], false], [[[-4, -1], [-5, 0], [-4, 0]], false]];
   const ROUTE_B = [[-3, 1], [-3, 0], [-3, -1], [-2, -1], [-1, -2], [0, -3], [0, -4], [1, -4], [2, -4], [2, -3], [3, -3], [3, -2], [3, -1], [2, 0], [1, 1], [1, 2], [0, 3], [-1, 3], [-2, 4], [-3, 4], [-3, 3], [-4, 3], [-3, 2]];
   const MAT_N = { home: { forest: 4, pasture: 4, fields: 4, hills: 3, mountains: 3 }, isl: { gold: 2, desert: 1, forest: 2, pasture: 2, fields: 1, hills: 2, mountains: 2 },
-    harbors: 6, bank: 19, dev: { knight: 14, road: 2, yop: 2, mono: 2, vp: 5 }, maxPlayers: 4, vp: 11 };
+    harbors: 10, bank: 19, dev: { knight: 14, road: 2, yop: 2, mono: 2, vp: 5 }, maxPlayers: 4, vp: 11 };
   const MAT_B = { home: { forest: 5, pasture: 5, fields: 5, hills: 4, mountains: 5 }, isl: { gold: 2, desert: 1, forest: 2, pasture: 3, fields: 2, hills: 2, mountains: 2 },
-    harbors: 8, bank: 24, dev: { knight: 20, road: 3, yop: 3, mono: 3, vp: 5 }, maxPlayers: 6, vp: 11 };
+    harbors: 13, bank: 24, dev: { knight: 20, road: 3, yop: 3, mono: 3, vp: 5 }, maxPlayers: 6, vp: 11 };
   // isLand(q, r): Landfeld? Meer = alle Nachbarfelder von Land, die selbst kein Land sind.
   const LAYOUTS = {
     normal: {
@@ -218,13 +218,17 @@
     let hs = [...new Set(seaHexes)].sort((a, b) => Math.atan2(GEO.H[a].y, GEO.H[a].x) - Math.atan2(GEO.H[b].y, GEO.H[b].x));
     if (hs.length < 2) return GEO.route.slice();
     const isSea = h => terrain[h] === 'sea', route = [];
-    // kürzeste Rundfahrt (alle Reihenfolgen, erster Hafen fest) – so kreuzt sich die Route kaum
+    // möglichst kurze Rundfahrt (2-opt) – so kreuzt sich die Route kaum
     const dist = hs.map(a => { const d = { [a]: 0 }, q = [a]; while (q.length) { const h = q.shift(); for (const n of GEO.H[h].nb) if (d[n] === undefined && isSea(n)) { d[n] = d[h] + 1; q.push(n); } } return hs.map(b => d[b] === undefined ? 999 : d[b]); });
-    if (hs.length <= 9) {
-      let best = null, bl = 1e9; const rest = hs.map((_, i) => i).slice(1);
-      const perm = (arr, l) => { if (!arr.length) { const t = [0].concat(l); let L = 0; for (let i = 0; i < t.length; i++) L += dist[t[i]][t[(i + 1) % t.length]]; if (L < bl) { bl = L; best = t; } return; } for (let i = 0; i < arr.length; i++) perm(arr.slice(0, i).concat(arr.slice(i + 1)), l.concat(arr[i])); };
-      perm(rest, []); if (best) hs = best.map(i => hs[i]);
+    let ord = hs.map((_, i) => i), better = true, guard = 0;
+    while (better && guard++ < 200) {
+      better = false;
+      for (let i = 0; i < ord.length - 1; i++) for (let j = i + 2; j < ord.length; j++) {
+        const a = ord[i], b = ord[i + 1], c = ord[j], d = ord[(j + 1) % ord.length]; if (d === a) continue;
+        if (dist[a][c] + dist[b][d] < dist[a][b] + dist[c][d]) { ord = ord.slice(0, i + 1).concat(ord.slice(i + 1, j + 1).reverse(), ord.slice(j + 1)); better = true; }
+      }
     }
+    hs = ord.map(i => hs[i]);
     for (let i = 0; i < hs.length; i++) {
       const a = hs[i], b = hs[(i + 1) % hs.length], prev = { [a]: -1 }, q = [a];
       while (q.length && prev[b] === undefined) { const h = q.shift(); for (const n of GEO.H[h].nb) if (prev[n] === undefined && isSea(n)) { prev[n] = h; q.push(n); } }
@@ -261,19 +265,24 @@
       ok = boardOk(terrain, num, fair) && !GEO.land.some(i => terrain[i] === 'desert' && GEO.H[i].nb.some(j => terrain[j] === 'desert')); tries++;
     }
     if (fog) islH.forEach(h => { terrain[h] = 'fog'; num[h] = 0; });
-    // Häfen an den Küsten der Startinseln
-    const coastE = GEO.E.map((e, i) => i).filter(i => { const hs = GEO.E[i].hexes; return hs.length === 2 && hs.some(h => GEO.H[h].home) && hs.some(h => terrain[h] === 'sea'); });
+    // Häfen: jede Insel bekommt genau einen Hafen
+    const isls = [...new Set(GEO.land.map(h => GEO.H[h].isl))].sort((x, y) => x - y);
     let harbors = [];
     for (let t = 0; t < 400; t++) {
-      const used = new Set(), hs = [];
-      for (const e of shuffle(coastE.slice(), rand)) {
-        const E = GEO.E[e]; if (used.has(E.a) || used.has(E.b)) continue;
+      const used = new Set(), hs = []; let ok = true;
+      for (const k of shuffle(isls.slice(), rand)) {
+        const cand = shuffle(GEO.E.map((e, i) => i).filter(i => { const E = GEO.E[i], hx = E.hexes; return hx.length === 2 && hx.some(h => GEO.H[h].land && GEO.H[h].isl === k) && hx.some(h => terrain[h] === 'sea') && !used.has(E.a) && !used.has(E.b); }), rand);
+        if (!cand.length) { ok = false; break; }
+        const e = cand[0], E = GEO.E[e];
         [E.a, E.b].forEach(v => { used.add(v); GEO.V[v].adj.forEach(x => used.add(x)); });
-        hs.push({ sea: E.hexes.find(h => terrain[h] === 'sea'), e }); if (hs.length >= M.harbors) break;
+        hs.push({ sea: E.hexes.find(h => terrain[h] === 'sea'), e });
       }
-      if (hs.length > harbors.length) harbors = hs; if (harbors.length >= M.harbors) break;
+      if (ok) { harbors = hs; break; }
     }
-    const types = shuffle(HARBORS_ALL.slice(), rand); harbors.forEach((h, i) => { h.type = types[i % types.length]; });
+    const spec = ['wood', 'brick', 'wool', 'grain', 'ore'], extra = ['wool', 'grain', 'ore', 'wood', 'brick'];
+    const nSpec = Math.min(harbors.length, 5 + Math.max(0, Math.round((harbors.length - 10) * 0.6)));
+    const types = shuffle(spec.concat(extra).slice(0, nSpec).concat(Array(Math.max(0, harbors.length - nSpec)).fill('any')), rand);
+    harbors.forEach((h, i) => { h.type = types[i]; });
     const des = GEO.land.find(i => terrain[i] === 'desert');
     const robber = des === undefined ? -1 : des; // im Nebel startet der Räuber neben dem Brett
     const route = pirateRoute(harbors.map(h => h.sea), terrain);
@@ -740,7 +749,7 @@
     buildShip(s, p, a) {
       needBuild(s); needRolled(s);
       if (!s.fleet) err('Schiffe gibt es nur im Seefahrt-Modus.');
-      if (countPieces(s, p, 'ship') >= LIMIT.ship) err('Du hast schon ' + LIMIT.ship + ' Schiffe unterwegs.');
+      if (countPieces(s, p, 'ship') >= LIMIT.ship) err('Keine Schiffe mehr im Vorrat.');
       if (!shipBuildSpots(s, p).includes(a.h)) err('Schiffe werden an einem Hafen gebaut, an dem du eine Siedlung oder Stadt hast.');
       const c = costOf(s, 'ship'); if (!canPay(s.players[p].res, c)) err('Nicht genug Rohstoffe.');
       pay(s, p, c); const id = ++s.fleetN; s.fleet.push({ id, p, h: a.h }); s.stats.builds[p]++;
@@ -777,7 +786,7 @@
     },
     buildSettlement(s, p, a) {
       needBuild(s); needRolled(s);
-      if (countPieces(s, p, 'settlement') >= LIMIT.settlement) err('Alle 5 Siedlungen sind gebaut – baue zuerst eine Stadt.');
+      if (countPieces(s, p, 'settlement') >= LIMIT.settlement) err('Keine Siedlungen mehr im Vorrat.');
       if (!canSettleAt(s, p, a.v, false)) err('Hier darf keine Siedlung stehen.');
       if (!canPay(s.players[p].res, COST.settlement)) err('Nicht genug Rohstoffe.');
       const byRoad = GEO.V[a.v].edges.some(e => s.roads[e] === p), si = byRoad ? -1 : landingShip(s, p, a.v);

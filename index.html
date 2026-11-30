@@ -665,7 +665,7 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
     dev: { wool: 1, grain: 1, ore: 1 },
     ship: { wood: 2, wool: 1, grain: 1 }
   };
-  const LIMIT = { road: 15, settlement: 5, city: 4, ship: 3 };
+  const LIMIT = { road: Infinity, settlement: Infinity, city: Infinity, ship: Infinity }; // keine Begrenzung (Hausregel)
   const PIPS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
   const DEV_DE = { knight: 'Ritter', road: 'Strassenbau', yop: 'Erfindung', mono: 'Monopol', vp: 'Siegpunkt' };
   /* ---------- Ereigniskarten (gelten jeweils eine Runde) ---------- */
@@ -726,9 +726,9 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
     [[[1, -3], [0, -2]], false], [[[1, -5], [0, -5]], false], [[[4, -2], [5, -3]], false], [[[-4, 5], [-4, 4], [-5, 5]], false], [[[0, 2], [0, 1]], false], [[[-4, -1], [-5, 0], [-4, 0]], false]];
   const ROUTE_B = [[-3, 1], [-3, 0], [-3, -1], [-2, -1], [-1, -2], [0, -3], [0, -4], [1, -4], [2, -4], [2, -3], [3, -3], [3, -2], [3, -1], [2, 0], [1, 1], [1, 2], [0, 3], [-1, 3], [-2, 4], [-3, 4], [-3, 3], [-4, 3], [-3, 2]];
   const MAT_N = { home: { forest: 4, pasture: 4, fields: 4, hills: 3, mountains: 3 }, isl: { gold: 2, desert: 1, forest: 2, pasture: 2, fields: 1, hills: 2, mountains: 2 },
-    harbors: 6, bank: 19, dev: { knight: 14, road: 2, yop: 2, mono: 2, vp: 5 }, maxPlayers: 4, vp: 11 };
+    harbors: 10, bank: 19, dev: { knight: 14, road: 2, yop: 2, mono: 2, vp: 5 }, maxPlayers: 4, vp: 11 };
   const MAT_B = { home: { forest: 5, pasture: 5, fields: 5, hills: 4, mountains: 5 }, isl: { gold: 2, desert: 1, forest: 2, pasture: 3, fields: 2, hills: 2, mountains: 2 },
-    harbors: 8, bank: 24, dev: { knight: 20, road: 3, yop: 3, mono: 3, vp: 5 }, maxPlayers: 6, vp: 11 };
+    harbors: 13, bank: 24, dev: { knight: 20, road: 3, yop: 3, mono: 3, vp: 5 }, maxPlayers: 6, vp: 11 };
   // isLand(q, r): Landfeld? Meer = alle Nachbarfelder von Land, die selbst kein Land sind.
   const LAYOUTS = {
     normal: {
@@ -871,13 +871,17 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
     let hs = [...new Set(seaHexes)].sort((a, b) => Math.atan2(GEO.H[a].y, GEO.H[a].x) - Math.atan2(GEO.H[b].y, GEO.H[b].x));
     if (hs.length < 2) return GEO.route.slice();
     const isSea = h => terrain[h] === 'sea', route = [];
-    // kürzeste Rundfahrt (alle Reihenfolgen, erster Hafen fest) – so kreuzt sich die Route kaum
+    // möglichst kurze Rundfahrt (2-opt) – so kreuzt sich die Route kaum
     const dist = hs.map(a => { const d = { [a]: 0 }, q = [a]; while (q.length) { const h = q.shift(); for (const n of GEO.H[h].nb) if (d[n] === undefined && isSea(n)) { d[n] = d[h] + 1; q.push(n); } } return hs.map(b => d[b] === undefined ? 999 : d[b]); });
-    if (hs.length <= 9) {
-      let best = null, bl = 1e9; const rest = hs.map((_, i) => i).slice(1);
-      const perm = (arr, l) => { if (!arr.length) { const t = [0].concat(l); let L = 0; for (let i = 0; i < t.length; i++) L += dist[t[i]][t[(i + 1) % t.length]]; if (L < bl) { bl = L; best = t; } return; } for (let i = 0; i < arr.length; i++) perm(arr.slice(0, i).concat(arr.slice(i + 1)), l.concat(arr[i])); };
-      perm(rest, []); if (best) hs = best.map(i => hs[i]);
+    let ord = hs.map((_, i) => i), better = true, guard = 0;
+    while (better && guard++ < 200) {
+      better = false;
+      for (let i = 0; i < ord.length - 1; i++) for (let j = i + 2; j < ord.length; j++) {
+        const a = ord[i], b = ord[i + 1], c = ord[j], d = ord[(j + 1) % ord.length]; if (d === a) continue;
+        if (dist[a][c] + dist[b][d] < dist[a][b] + dist[c][d]) { ord = ord.slice(0, i + 1).concat(ord.slice(i + 1, j + 1).reverse(), ord.slice(j + 1)); better = true; }
+      }
     }
+    hs = ord.map(i => hs[i]);
     for (let i = 0; i < hs.length; i++) {
       const a = hs[i], b = hs[(i + 1) % hs.length], prev = { [a]: -1 }, q = [a];
       while (q.length && prev[b] === undefined) { const h = q.shift(); for (const n of GEO.H[h].nb) if (prev[n] === undefined && isSea(n)) { prev[n] = h; q.push(n); } }
@@ -914,19 +918,24 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
       ok = boardOk(terrain, num, fair) && !GEO.land.some(i => terrain[i] === 'desert' && GEO.H[i].nb.some(j => terrain[j] === 'desert')); tries++;
     }
     if (fog) islH.forEach(h => { terrain[h] = 'fog'; num[h] = 0; });
-    // Häfen an den Küsten der Startinseln
-    const coastE = GEO.E.map((e, i) => i).filter(i => { const hs = GEO.E[i].hexes; return hs.length === 2 && hs.some(h => GEO.H[h].home) && hs.some(h => terrain[h] === 'sea'); });
+    // Häfen: jede Insel bekommt genau einen Hafen
+    const isls = [...new Set(GEO.land.map(h => GEO.H[h].isl))].sort((x, y) => x - y);
     let harbors = [];
     for (let t = 0; t < 400; t++) {
-      const used = new Set(), hs = [];
-      for (const e of shuffle(coastE.slice(), rand)) {
-        const E = GEO.E[e]; if (used.has(E.a) || used.has(E.b)) continue;
+      const used = new Set(), hs = []; let ok = true;
+      for (const k of shuffle(isls.slice(), rand)) {
+        const cand = shuffle(GEO.E.map((e, i) => i).filter(i => { const E = GEO.E[i], hx = E.hexes; return hx.length === 2 && hx.some(h => GEO.H[h].land && GEO.H[h].isl === k) && hx.some(h => terrain[h] === 'sea') && !used.has(E.a) && !used.has(E.b); }), rand);
+        if (!cand.length) { ok = false; break; }
+        const e = cand[0], E = GEO.E[e];
         [E.a, E.b].forEach(v => { used.add(v); GEO.V[v].adj.forEach(x => used.add(x)); });
-        hs.push({ sea: E.hexes.find(h => terrain[h] === 'sea'), e }); if (hs.length >= M.harbors) break;
+        hs.push({ sea: E.hexes.find(h => terrain[h] === 'sea'), e });
       }
-      if (hs.length > harbors.length) harbors = hs; if (harbors.length >= M.harbors) break;
+      if (ok) { harbors = hs; break; }
     }
-    const types = shuffle(HARBORS_ALL.slice(), rand); harbors.forEach((h, i) => { h.type = types[i % types.length]; });
+    const spec = ['wood', 'brick', 'wool', 'grain', 'ore'], extra = ['wool', 'grain', 'ore', 'wood', 'brick'];
+    const nSpec = Math.min(harbors.length, 5 + Math.max(0, Math.round((harbors.length - 10) * 0.6)));
+    const types = shuffle(spec.concat(extra).slice(0, nSpec).concat(Array(Math.max(0, harbors.length - nSpec)).fill('any')), rand);
+    harbors.forEach((h, i) => { h.type = types[i]; });
     const des = GEO.land.find(i => terrain[i] === 'desert');
     const robber = des === undefined ? -1 : des; // im Nebel startet der Räuber neben dem Brett
     const route = pirateRoute(harbors.map(h => h.sea), terrain);
@@ -1393,7 +1402,7 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
     buildShip(s, p, a) {
       needBuild(s); needRolled(s);
       if (!s.fleet) err('Schiffe gibt es nur im Seefahrt-Modus.');
-      if (countPieces(s, p, 'ship') >= LIMIT.ship) err('Du hast schon ' + LIMIT.ship + ' Schiffe unterwegs.');
+      if (countPieces(s, p, 'ship') >= LIMIT.ship) err('Keine Schiffe mehr im Vorrat.');
       if (!shipBuildSpots(s, p).includes(a.h)) err('Schiffe werden an einem Hafen gebaut, an dem du eine Siedlung oder Stadt hast.');
       const c = costOf(s, 'ship'); if (!canPay(s.players[p].res, c)) err('Nicht genug Rohstoffe.');
       pay(s, p, c); const id = ++s.fleetN; s.fleet.push({ id, p, h: a.h }); s.stats.builds[p]++;
@@ -1430,7 +1439,7 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
     },
     buildSettlement(s, p, a) {
       needBuild(s); needRolled(s);
-      if (countPieces(s, p, 'settlement') >= LIMIT.settlement) err('Alle 5 Siedlungen sind gebaut – baue zuerst eine Stadt.');
+      if (countPieces(s, p, 'settlement') >= LIMIT.settlement) err('Keine Siedlungen mehr im Vorrat.');
       if (!canSettleAt(s, p, a.v, false)) err('Hier darf keine Siedlung stehen.');
       if (!canPay(s.players[p].res, COST.settlement)) err('Nicht genug Rohstoffe.');
       const byRoad = GEO.V[a.v].edges.some(e => s.roads[e] === p), si = byRoad ? -1 : landingShip(s, p, a.v);
@@ -1785,13 +1794,13 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
   function goals(s, p) {
     const g = [];
     const cities = G.legalCities(s, p);
-    if (cities.length && G.countPieces(s, p, 'city') < 4) g.push({ kind: 'city', cost: COST.city, w: 10 });
+    if (cities.length && true) g.push({ kind: 'city', cost: COST.city, w: 10 });
     const settles = G.legalSettlements(s, p, false);
-    if (settles.length && G.countPieces(s, p, 'settlement') < 5) g.push({ kind: 'settlement', cost: COST.settlement, w: 9 });
+    if (settles.length) g.push({ kind: 'settlement', cost: COST.settlement, w: 9 });
     if (s.devDeck.length) g.push({ kind: 'dev', cost: COST.dev, w: settles.length ? 4 : 6 });
-    if (!settles.length && G.countPieces(s, p, 'road') < 15 && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 7 });
-    else if (G.countPieces(s, p, 'road') < 15 && s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 3 });
-    if (s.fleet && G.countPieces(s, p, 'ship') < (lvl(s, p) === 'hard' ? 2 : 1) && G.countPieces(s, p, 'settlement') < 5 && shipTarget(s, p) !== null) {
+    if (!settles.length && roadTarget(s, p) !== null) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 7 });
+    else if (s.players[p].roadLen >= 4 && s.longest !== p) g.push({ kind: 'road', cost: G.costOf(s, 'road'), w: 3 });
+    if (s.fleet && G.countPieces(s, p, 'ship') < (lvl(s, p) === 'hard' ? 2 : 1) && shipTarget(s, p) !== null) {
       const viaRoad = settles.some(v => GEO.V[v].edges.some(e => s.roads[e] === p));
       g.push({ kind: 'ship', cost: G.costOf(s, 'ship'), w: viaRoad ? (s.board.terrain.includes('fog') ? 8.5 : 5) : 9.5 });
     }
@@ -1935,7 +1944,7 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
       const armyClose = (L === 'hard' ? me.knights >= 1 : me.knights >= 2) && (s.army === null || (s.army !== p && me.knights + 1 > s.players[s.army].knights));
       if (hasK && !t.rolled && (robberOnMe || armyClose)) return { type: 'playDev', t: 'knight' };
       if (t.rolled) {
-        if (playable.some(d => d.t === 'road') && G.legalRoads(s, p).length && G.countPieces(s, p, 'road') <= 13) return { type: 'playDev', t: 'road' };
+        if (playable.some(d => d.t === 'road') && G.legalRoads(s, p).length ) return { type: 'playDev', t: 'road' };
         if (playable.some(d => d.t === 'mono')) {
           let br = null, bn = 0;
           for (const r of RES) { const n = s.players.reduce((a, o, i) => a + (i === p ? 0 : o.res[r]), 0); if (n > bn) { bn = n; br = r; } }
@@ -2821,7 +2830,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.6.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.7.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -3599,11 +3608,11 @@ function renderDock() {
   if (s.phase === 'turn' && s.turn.mode === 'roadBuilding' && mine) acts += `<button class="abtn" data-act="endRB">${I('end')}<span>Fertig</span></button>`;
   const ab = (k, label, cost, ok, act, icon, fb) => `<button class="abtn ${A.build === k ? 'on' : ''}" data-act="${act}" ${act === 'build' ? `data-k="${k}"` : ''} ${ok ? '' : 'disabled'}>${bi(icon, fb)}<span>${label}</span>${costIcons(cost)}</button>`;
   let bOpts = '';
-  bOpts += ab('road', 'Strasse', G.costOf(s, 'road'), rolled && can(G.costOf(s, 'road')) && G.countPieces(s, me, 'road') < 15, 'build', 'b_road', 'roadico');
-  bOpts += ab('settlement', 'Siedlung', COST.settlement, rolled && can(COST.settlement) && G.countPieces(s, me, 'settlement') < 5, 'build', 'b_house', 'house');
-  bOpts += ab('city', 'Stadt', COST.city, rolled && can(COST.city) && G.countPieces(s, me, 'city') < 4 && G.legalCities(s, me).length, 'build', 'b_city', 'vp');
+  bOpts += ab('road', 'Strasse', G.costOf(s, 'road'), rolled && can(G.costOf(s, 'road')), 'build', 'b_road', 'roadico');
+  bOpts += ab('settlement', 'Siedlung', COST.settlement, rolled && can(COST.settlement), 'build', 'b_house', 'house');
+  bOpts += ab('city', 'Stadt', COST.city, rolled && can(COST.city) && G.legalCities(s, me).length, 'build', 'b_city', 'vp');
   if (s.fleet) {
-    bOpts += ab('ship', 'Schiff', G.costOf(s, 'ship'), rolled && can(G.costOf(s, 'ship')) && G.countPieces(s, me, 'ship') < G.LIMIT.ship && G.shipBuildSpots(s, me).length, 'build', 'o_ship', 'ship');
+    bOpts += ab('ship', 'Schiff', G.costOf(s, 'ship'), rolled && can(G.costOf(s, 'ship')) && G.shipBuildSpots(s, me).length, 'build', 'o_ship', 'ship');
     bOpts += `<button class="abtn ${A.build === 'moveShip' ? 'on' : ''}" data-act="build" data-k="moveShip" ${main && s.turn.rolled && G.movableShips(s, me).length ? '' : 'disabled'}>${bi('o_ship', 'ship')}<span>Schiff segeln</span><span class="cost"><small>bis ${G.SHIP_STEPS} Felder</small></span></button>`;
   }
   bOpts += ab('dev', 'Entwicklung', COST.dev, rolled && can(COST.dev) && s.devDeck.length, 'buyDev', 'b_knight', 'cards');
@@ -3788,11 +3797,11 @@ function helpHTML() {
   <p>Ziel: Als Erste oder Erster <b>${A.S ? A.S.opts.vp : 10} Siegpunkte</b> im eigenen Zug erreichen.</p>
   <h4>Ablauf</h4><ul><li>Zu Beginn wird die Reihenfolge ausgewürfelt (höchste Zahl beginnt).</li><li>Gründung: Jeder setzt eine Siedlung mit Strasse, dann in umgekehrter Reihenfolge eine zweite. Für jede Startsiedlung gibt es sofort je 1 Rohstoff pro angrenzendem Landfeld.</li><li>Im Zug: würfeln → alle mit Siedlungen an Feldern dieser Zahl erhalten Rohstoffe (Stadt = 2) → handeln und bauen → Zug beenden.</li></ul>
   <h4>Inselgrösse</h4><ul><li><b>Normal:</b> 19 Landfelder, 2–4 Spieler.</li><li><b>Gross:</b> 30 Landfelder, 2–6 Spieler, mehr Rohstoffe (je 24) und 34 Entwicklungskarten. Mehr Platz zum Ausbreiten.</li><li><b>Extra-Bauphase</b> (bei 5–6 Spielern): Nach jedem Zug dürfen alle anderen der Reihe nach bauen oder Karten kaufen – aber nicht handeln und keine Karten ausspielen. Mit „Fertig gebaut“ ist der Nächste dran.</li></ul>
-  <h4>Seefahrt-Modus (Inselwelt)</h4><ul><li>Die Welt besteht aus vielen <b>kleinen Inseln</b> (2–4 Felder). Grüne <b>Startinseln</b> darfst du für deine beiden Startsiedlungen frei wählen; die übrigen Inseln erreichst du nur per Schiff.</li><li><b>Expeditionsschiff</b> (2 Holz, 1 Wolle, 1 Getreide): wird nur an einem <b>Hafen</b> gebaut, an dem du eine Siedlung oder Stadt hast – es startet auf dem Meerfeld vor dem Hafen. Höchstens 3 Schiffe gleichzeitig.</li><li><b>Segeln:</b> Jedes Schiff fährt pro Zug bis zu 3 Meerfelder weit (Tipp: Schiff antippen). Liegt es an einer Küste, darfst du dort zum normalen Preis eine <b>Siedlung</b> bauen – die Siedler gehen an Land und das Schiff ist verbraucht.</li><li><b>Entdecker-Bonus</b> (+2 Punkte, statt Längster Handelsstrasse): Wer auf den meisten Inseln Siedlungen oder Städte hat (mindestens 3), bekommt ihn. Bei Gleichstand behält ihn der bisherige Besitzer.</li><li><b>Goldfluss</b> (nur auf den fernen Inseln, höchstens 2, nur Zahlen 2, 3, 11 und 12): bringt einen Rohstoff nach Wahl (Stadt: zwei).</li><li><b>Piratenschiff:</b> Fährt zu Beginn jeder Runde 2 Felder auf seiner roten Route weiter. Wer an seinem neuen Meerfeld eine Siedlung, Stadt oder ein Schiff hat, gibt 1 zufällige Karte an die Bank ab – ebenso jedes Schiff, über das er unterwegs hinwegfährt. Schiffe können nicht durch das Piratenfeld fahren. Die 7 versetzt nur noch den Räuber.</li><li><b>Inselwelt im Nebel:</b> Die fernen Inseln sind verborgen. Kommt ein Schiff daneben, wird die ganze Insel aufgedeckt und du erhältst 1 Rohstoff davon.</li></ul>
+  <h4>Seefahrt-Modus (Inselwelt)</h4><ul><li>Die Welt besteht aus vielen <b>kleinen Inseln</b> (2–4 Felder). Grüne <b>Startinseln</b> darfst du für deine beiden Startsiedlungen frei wählen; die übrigen Inseln erreichst du nur per Schiff.</li><li><b>Expeditionsschiff</b> (2 Holz, 1 Wolle, 1 Getreide): wird nur an einem <b>Hafen</b> gebaut, an dem du eine Siedlung oder Stadt hast – es startet auf dem Meerfeld vor dem Hafen.</li><li><b>Segeln:</b> Jedes Schiff fährt pro Zug bis zu 3 Meerfelder weit (Tipp: Schiff antippen). Liegt es an einer Küste, darfst du dort zum normalen Preis eine <b>Siedlung</b> bauen – die Siedler gehen an Land und das Schiff ist verbraucht.</li><li><b>Entdecker-Bonus</b> (+2 Punkte, statt Längster Handelsstrasse): Wer auf den meisten Inseln Siedlungen oder Städte hat (mindestens 3), bekommt ihn. Bei Gleichstand behält ihn der bisherige Besitzer.</li><li><b>Goldfluss</b> (nur auf den fernen Inseln, höchstens 2, nur Zahlen 2, 3, 11 und 12): bringt einen Rohstoff nach Wahl (Stadt: zwei).</li><li><b>Piratenschiff:</b> Fährt zu Beginn jeder Runde 2 Felder auf seiner roten Route weiter. Wer an seinem neuen Meerfeld eine Siedlung, Stadt oder ein Schiff hat, gibt 1 zufällige Karte an die Bank ab – ebenso jedes Schiff, über das er unterwegs hinwegfährt. Schiffe können nicht durch das Piratenfeld fahren. Die 7 versetzt nur noch den Räuber.</li><li><b>Inselwelt im Nebel:</b> Die fernen Inseln sind verborgen. Kommt ein Schiff daneben, wird die ganze Insel aufgedeckt und du erhältst 1 Rohstoff davon.</li></ul>
   <h4>Ereigniskarten (Option)</h4><p>Sind sie eingeschaltet, kann zu Beginn jeder Runde eine Karte gezogen werden (bei „selten“ etwa jede dritte Runde). Sie gilt bis zum Ende der Runde; das aktuelle Ereignis steht oben in der Hinweiszeile und lässt sich antippen.</p><ul>${Object.keys(G.EVENTS).map(k => `<li><b>${G.EVENTS[k].t}${G.EVENTS[k].sea ? ' (nur Seefahrt)' : ''}:</b> ${G.EVENTS[k].d}</li>`).join('')}</ul>
   <h4>Baukosten</h4>
   <div class="costrow"><span>Strasse (0 P.)</span>${miniRes(COST.road)}</div><div class="costrow"><span>Siedlung (1 P.)</span>${miniRes(COST.settlement)}</div><div class="costrow"><span>Stadt (2 P.)</span>${miniRes(COST.city)}</div><div class="costrow"><span>Entwicklungskarte</span>${miniRes(COST.dev)}</div>
-  <h4>Wichtige Regeln</h4><ul><li><b>Abstandsregel:</b> Zwischen zwei Siedlungen müssen mindestens zwei Wege liegen.</li><li>Siedlungen brauchen eine eigene Strasse als Anschluss; fremde Siedlungen unterbrechen Strassen.</li><li><b>Die 7:</b> Wer mehr als 7 Karten hat, gibt die Hälfte ab (abgerundet). Dann wird der Räuber versetzt: Das Feld bringt nichts mehr, und du raubst einem Nachbarn eine Karte.</li><li><b>Handel:</b> Nur mit dem Spieler am Zug. Bank 4:1, Hafen 3:1, Spezialhafen 2:1 (nur dessen Rohstoff).</li><li><b>Entwicklungskarten:</b> 1 pro Zug ausspielen, nicht im selben Zug wie gekauft (Ausnahme: Siegpunkt zum Sieg).</li><li><b>Längste Handelsstrasse</b> (ab 5) und <b>Grösste Rittermacht</b> (ab 3 Rittern): je 2 Punkte, wechseln, wenn jemand mehr hat.</li><li>Vorrat knapp: Reicht ein Rohstoff nicht für alle, bekommt niemand davon.</li></ul>
+  <h4>Wichtige Regeln</h4><ul><li><b>Abstandsregel:</b> Zwischen zwei Siedlungen müssen mindestens zwei Wege liegen.</li><li>Siedlungen brauchen eine eigene Strasse als Anschluss; fremde Siedlungen unterbrechen Strassen.</li><li><b>Die 7:</b> Wer mehr als 7 Karten hat, gibt die Hälfte ab (abgerundet). Dann wird der Räuber versetzt: Das Feld bringt nichts mehr, und du raubst einem Nachbarn eine Karte.</li><li><b>Handel:</b> Nur mit dem Spieler am Zug. Bank 4:1, Hafen 3:1, Spezialhafen 2:1 (nur dessen Rohstoff).</li><li><b>Entwicklungskarten:</b> 1 pro Zug ausspielen, nicht im selben Zug wie gekauft (Ausnahme: Siegpunkt zum Sieg).</li><li><b>Längste Handelsstrasse</b> (ab 5) und <b>Grösste Rittermacht</b> (ab 3 Rittern): je 2 Punkte, wechseln, wenn jemand mehr hat.</li><li><b>Keine Begrenzung</b> der Spielfiguren: Strassen, Siedlungen, Städte und Schiffe darfst du so viele bauen, wie du bezahlen kannst.</li><li>Vorrat knapp: Reicht ein Rohstoff nicht für alle, bekommt niemand davon.</li></ul>
   <h4>Bedienung</h4><ul><li>Tippe ein Bauwerk an, wähle einen leuchtenden Platz und bestätige.</li><li>Brett mit zwei Fingern oder Mausrad zoomen, ziehen zum Verschieben.</li></ul>
   <div class="foot"><button class="btn primary" data-act="close">Alles klar</button></div></div>`;
 }
