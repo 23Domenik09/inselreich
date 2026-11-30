@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.4.1'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.5.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -248,6 +248,7 @@ const OPTS = [
   { g: 'Spielablauf', k: 'timer', t: 'Zug-Timer', d: 'Zeit pro Zug, danach endet er automatisch', ic: 'o_mount', vals: [0, 60, 90, 120], svg: 'hourglass' },
   { g: 'Fairness', k: 'fairBoard', t: 'Fairer Spielplan', d: 'Keine gleichen Zahlen nebeneinander, 6 und 8 nie benachbart', ic: 'o_mount' },
   { g: 'Fairness', k: 'fairDice', t: 'Faire Würfel', d: 'Würfe aus gemischtem Stapel aller 36 Kombinationen', ic: 'o_dice' },
+  { g: 'Fairness', k: 'seven', t: 'Die 7 (Räuber)', d: '„Seltener“: Die 7 fällt nur noch etwa jeden 10. statt jeden 6. Wurf', ic: 'o_dice', vals: [1, 0.5], labels: ['normal', 'seltener'] },
   { g: 'Fairness', k: 'friendly', t: 'Freundlicher Räuber', d: 'Wer höchstens 2 Punkte hat, wird verschont', robber: true },
   { g: 'Komfort & Optik', k: 'tips', t: 'Starthilfe', d: 'Gute Startplätze werden mit Stern markiert', svg: 'star' },
   { g: 'Komfort & Optik', k: 'xmas', t: 'Weihnachts-Skin', d: 'Verschneite Insel, Lichterketten und Schnee', svg: 'tree' }
@@ -596,10 +597,11 @@ function drawStatic() {
       (hr.type !== 'any' && window.IMG ? `<rect x="-.135" y="-.29" width=".27" height=".38" rx=".03" fill="#efe0bd" stroke="#8b6b43" stroke-width=".015"/><image href="${IMG.cards[hr.type]}" x="-.115" y="-.27" width=".23" height=".34" preserveAspectRatio="xMidYMid slice"/>` : `<use href="#i-${hr.type}" x="-.2" y="-.29" width=".4" height=".4"/>`) +
       `<text y=".24" text-anchor="middle" font-family="Alegreya Sans,sans-serif" font-weight="900" font-size=".16" fill="#5a3a1c">${hr.type === 'any' ? '3:1' : '2:1'}</text></g></g>`;
   });
-  if (s.fleet && GEO.route && GEO.route.length) {
-    const pts = GEO.route.concat([GEO.route[0]]).map(h => GEO.H[h].x.toFixed(2) + ',' + GEO.H[h].y.toFixed(2)).join(' ');
+  const RT = s.board.route || GEO.route;
+  if (s.fleet && RT && RT.length) {
+    const pts = RT.concat([RT[0]]).map(h => GEO.H[h].x.toFixed(2) + ',' + GEO.H[h].y.toFixed(2)).join(' ');
     hb = `<g class="pirroute" pointer-events="none"><polyline points="${pts}" fill="none" stroke="rgba(20,10,5,.35)" stroke-width=".16" stroke-linejoin="round"/><polyline points="${pts}" fill="none" stroke="rgba(190,40,30,.75)" stroke-width=".07" stroke-dasharray=".22 .16" stroke-linejoin="round"/>` +
-      GEO.route.map((h, k) => { const a = GEO.H[h], b = GEO.H[GEO.route[(k + 1) % GEO.route.length]], ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI; return `<path transform="translate(${((a.x + b.x) / 2).toFixed(2)} ${((a.y + b.y) / 2).toFixed(2)}) rotate(${ang.toFixed(0)})" d="M-.09 -.09 L.07 0 L-.09 .09" fill="none" stroke="rgba(190,40,30,.85)" stroke-width=".05"/>`; }).join('') + `</g>` + hb;
+      RT.map((h, k) => { const a = GEO.H[h], b = GEO.H[RT[(k + 1) % RT.length]], ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI; return `<path transform="translate(${((a.x + b.x) / 2).toFixed(2)} ${((a.y + b.y) / 2).toFixed(2)}) rotate(${ang.toFixed(0)})" d="M-.09 -.09 L.07 0 L-.09 .09" fill="none" stroke="rgba(190,40,30,.85)" stroke-width=".05"/>`; }).join('') + `</g>` + hb;
   }
   $('#gHarb').innerHTML = hb;
 }
@@ -1011,6 +1013,7 @@ function endHTML() {
 /* ---------- Bestätigungsleiste ---------- */
 function renderConfirm() {
   const el = $('#confirm'); const s = A.S;
+  if (A.sel && A.sel.h !== undefined && !A.build && !(s.phase === 'turn' && s.turn.mode === 'robber')) A.sel = null; // veraltete Feldauswahl
   if (!A.sel || !canAct()) { el.innerHTML = ''; return; }
   let info = '';
   if (A.sel.v !== undefined) {
@@ -1046,6 +1049,7 @@ function dispatch(action) {
 }
 function confirmSel() {
   const s = A.S, sel = A.sel; if (!sel) return;
+  A.sel = null; setTimeout(() => { if (A.screen === 'game' && A.S) render(); }, 0); // Auswahl nie hängen lassen
   if (s.phase === 'setup') { if (sel.v !== undefined) dispatch({ type: 'setupSettle', v: sel.v }); else dispatch({ type: 'setupRoad', e: sel.e }); return; }
   if (s.turn.mode === 'robber') { dispatch({ type: 'moveRobber', h: sel.h }); return; }
   if (s.turn.mode === 'roadBuilding') { dispatch({ type: 'buildRoad', e: sel.e }); return; }
@@ -1554,7 +1558,7 @@ function turningPoints(s) {
 }
 function replayState(i) {
   const s = A.S, R = Object.assign({}, s, { bld: {}, roads: {}, fleet: s.fleet ? [] : undefined, board: Object.assign({}, s.board) });
-  const des = GEO.land.find(h => s.board.terrain[h] === 'desert'); R.board.robber = des === undefined ? -1 : des; if (s.fleet) R.board.pirate = GEO.route.length ? GEO.route[0] : -1;
+  const des = GEO.land.find(h => s.board.terrain[h] === 'desert'); R.board.robber = des === undefined ? -1 : des; if (s.fleet) { const RT = s.board.route || GEO.route; R.board.pirate = RT.length ? RT[0] : -1; }
   for (let k = 0; k < i; k++) {
     const [t, p, c, v] = s.chron[k];
     if (c === 's') R.bld[v] = { p, city: false }; else if (c === 'c') R.bld[v] = { p, city: true }; else if (c === 'r') R.roads[v] = p; else if (c === 'R') R.board.robber = v; else if (c === 'P') R.board.pirate = v;

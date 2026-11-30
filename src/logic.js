@@ -213,6 +213,27 @@
   }
   const bag = obj => [].concat(...Object.keys(obj || {}).map(t => Array(obj[t]).fill(t)));
   const GOLD_NUMS = [2, 3, 11, 12];
+  // Piratenroute: Rundkurs, der an jedem Hafen (dessen Meerfeld) vorbeiführt
+  function pirateRoute(seaHexes, terrain) {
+    let hs = [...new Set(seaHexes)].sort((a, b) => Math.atan2(GEO.H[a].y, GEO.H[a].x) - Math.atan2(GEO.H[b].y, GEO.H[b].x));
+    if (hs.length < 2) return GEO.route.slice();
+    const isSea = h => terrain[h] === 'sea', route = [];
+    // kürzeste Rundfahrt (alle Reihenfolgen, erster Hafen fest) – so kreuzt sich die Route kaum
+    const dist = hs.map(a => { const d = { [a]: 0 }, q = [a]; while (q.length) { const h = q.shift(); for (const n of GEO.H[h].nb) if (d[n] === undefined && isSea(n)) { d[n] = d[h] + 1; q.push(n); } } return hs.map(b => d[b] === undefined ? 999 : d[b]); });
+    if (hs.length <= 9) {
+      let best = null, bl = 1e9; const rest = hs.map((_, i) => i).slice(1);
+      const perm = (arr, l) => { if (!arr.length) { const t = [0].concat(l); let L = 0; for (let i = 0; i < t.length; i++) L += dist[t[i]][t[(i + 1) % t.length]]; if (L < bl) { bl = L; best = t; } return; } for (let i = 0; i < arr.length; i++) perm(arr.slice(0, i).concat(arr.slice(i + 1)), l.concat(arr[i])); };
+      perm(rest, []); if (best) hs = best.map(i => hs[i]);
+    }
+    for (let i = 0; i < hs.length; i++) {
+      const a = hs[i], b = hs[(i + 1) % hs.length], prev = { [a]: -1 }, q = [a];
+      while (q.length && prev[b] === undefined) { const h = q.shift(); for (const n of GEO.H[h].nb) if (prev[n] === undefined && isSea(n)) { prev[n] = h; q.push(n); } }
+      if (prev[b] === undefined) return GEO.route.slice();
+      const seg = []; for (let h = b; h !== a; h = prev[h]) seg.push(h);
+      route.push(a, ...seg.reverse().slice(0, -1));
+    }
+    return route;
+  }
   function islandsVaried(terrain) {
     const cnt = {};
     for (const h of GEO.land) { const k = GEO.H[h].isl + ':' + terrain[h]; cnt[k] = (cnt[k] || 0) + 1; if (cnt[k] > 2) return false; }
@@ -255,11 +276,12 @@
     const types = shuffle(HARBORS_ALL.slice(), rand); harbors.forEach((h, i) => { h.type = types[i % types.length]; });
     const des = GEO.land.find(i => terrain[i] === 'desert');
     const robber = des === undefined ? -1 : des; // im Nebel startet der Räuber neben dem Brett
-    const pirate = GEO.route.length ? GEO.route[0] : -1;
+    const route = pirateRoute(harbors.map(h => h.sea), terrain);
+    const pirate = route.length ? route[0] : -1;
     const fogStack = fog ? shuffle(bag(M.isl), rand) : [];
     const fogChips = fog ? shuffle(chipPool(fogStack.filter(t => t !== 'gold' && t !== 'desert').length), rand) : [];
     const goldChips = shuffle(GOLD_NUMS.slice(), rand);
-    return { terrain, num, harbors, robber, pirate, fogStack, fogChips, goldChips };
+    return { terrain, num, harbors, robber, pirate, fogStack, fogChips, goldChips, route };
   }
   const HARBORS_ALL = ['any', 'any', 'wood', 'brick', 'wool', 'grain', 'ore', 'any', 'wool'];
   function genBoard(seed, fair, layout) {
@@ -332,7 +354,7 @@
   /* ---------- Spiel anlegen ---------- */
   // players: [{id,name,color,bot}] in Sitzreihenfolge; opts siehe defaultOpts
   function defaultOpts() {
-    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false, mode: 'island', size: 'normal', scen: 'inseln', extraBuild: true, events: 0 };
+    return { vp: 10, fairBoard: true, fairDice: false, friendly: false, timer: 0, tips: true, xmas: false, mode: 'island', size: 'normal', scen: 'inseln', extraBuild: true, events: 0, seven: 0.5 };
   }
   function createGame(players, opts, seed) {
     opts = Object.assign(defaultOpts(), opts || {});
@@ -537,6 +559,11 @@
 
   /* ---------- Würfel ---------- */
   function rollDice(s) {
+    const d = rollDice1(s), k = s.opts.seven == null ? 1 : +s.opts.seven;
+    if (d[0] + d[1] === 7 && k < 1 && rnd(s) >= k) return rollDice1(s); // „Die 7 seltener“: eine 7 wird teilweise neu gewürfelt
+    return d;
+  }
+  function rollDice1(s) {
     if (s.opts.fairDice) {
       if (s.diceDeck.length < 6) {
         const d = []; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) d.push([a, b]);
@@ -926,7 +953,7 @@
   }
   // Piratenschiff: fährt zu Beginn jeder Runde seine Route weiter und plündert alle, die an seinem Meerfeld bauen oder ankern.
   function movePirate(s, steps) {
-    const R = GEO.route; if (!s.fleet || !R || !R.length) return;
+    const R = s.board.route || GEO.route; if (!s.fleet || !R || !R.length) return;
     let i = R.indexOf(s.board.pirate); if (i < 0) i = 0;
     const h = R[(i + steps) % R.length]; s.board.pirate = h;
     const hit = new Set();

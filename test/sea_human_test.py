@@ -52,6 +52,15 @@ async def main():
         await pg.screenshot(path=f'shots/seahuman_{SIZE}_sail.png')
         await pg.click('[data-act=confirmSel]', force=True); await pg.wait_for_timeout(1000)
         steps = await pg.evaluate("Object.values(__A.S.turn.shipSteps||{})[0]||0")
+        # nach dem Segeln muss man normal weiterbauen können (Strasse)
+        await pg.evaluate("()=>{const s=G.clone(__A.S); s.players[__A.me].res.wood+=1; s.players[__A.me].res.brick+=1; s.v++; __T.setState(s);}"); await pg.wait_for_timeout(500)
+        if w < 700 and not await pg.evaluate("!!document.querySelector('#bmenu.open')"): await pg.click('[data-act=bmenu]', force=True); await pg.wait_for_timeout(300)
+        await pg.click('[data-act=build][data-k=road]', force=True); await pg.wait_for_timeout(400)
+        r0 = await pg.evaluate("Object.values(__A.S.roads).filter(x=>x===__A.me).length")
+        ep = await pg.evaluate(center, '#gHi [data-e]')
+        if ep: await pg.mouse.click(*ep); await pg.wait_for_timeout(300); await pg.click('[data-act=confirmSel]', force=True); await pg.wait_for_timeout(900)
+        r1 = await pg.evaluate("Object.values(__A.S.roads).filter(x=>x===__A.me).length")
+        if r1 != r0 + 1: errs.append(f'Strasse nach Segeln nicht gebaut {r0}->{r1}')
         # 3) An Land gehen: Schiff an eine fremde Insel setzen und Siedlung bauen
         land = await pg.evaluate("""()=>{const s=G.clone(__A.S), me=__A.me, GEO=G.GEO; const b=s.fleet.find(x=>x.p===me);
           const have=new Set(); for(const v in s.bld) if(s.bld[v].p===me) GEO.V[v].hexes.forEach(h=>have.add(GEO.H[h].isl));
