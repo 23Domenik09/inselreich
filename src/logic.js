@@ -420,7 +420,11 @@
   function landingShip(s, p, v) { return s.fleet ? s.fleet.findIndex(b => b.p === p && hexVs(b.h).includes(v)) : -1; }
   function shipBuildSpots(s, p) { useS(s);
     if (!s.fleet) return [];
-    return GEO.H.map((x, i) => i).filter(h => seaFree(s, h) && hexVs(h).some(v => s.bld[v] && s.bld[v].p === p));
+    // nur an einem Hafen, an dem man eine Siedlung oder Stadt besitzt
+    const hv = new Set();
+    for (const hb of s.board.harbors) { const E = GEO.E[hb.e]; for (const v of [E.a, E.b]) if (s.bld[v] && s.bld[v].p === p) hv.add(v); }
+    if (!hv.size) return [];
+    return GEO.H.map((x, i) => i).filter(h => seaFree(s, h) && hexVs(h).some(v => hv.has(v)));
   }
   function shipReach(s, id) { useS(s);
     const b = s.fleet && s.fleet.find(x => x.id === id); if (!b) return {};
@@ -737,7 +741,7 @@
       needBuild(s); needRolled(s);
       if (!s.fleet) err('Schiffe gibt es nur im Seefahrt-Modus.');
       if (countPieces(s, p, 'ship') >= LIMIT.ship) err('Du hast schon ' + LIMIT.ship + ' Schiffe unterwegs.');
-      if (!shipBuildSpots(s, p).includes(a.h)) err('Schiffe werden auf einem freien Meerfeld neben deiner Siedlung oder Stadt gebaut.');
+      if (!shipBuildSpots(s, p).includes(a.h)) err('Schiffe werden an einem Hafen gebaut, an dem du eine Siedlung oder Stadt hast.');
       const c = costOf(s, 'ship'); if (!canPay(s.players[p].res, c)) err('Nicht genug Rohstoffe.');
       pay(s, p, c); const id = ++s.fleetN; s.fleet.push({ id, p, h: a.h }); s.stats.builds[p]++;
       event(s, { k: 'build', what: 'ship', h: a.h, id, p });
@@ -1088,7 +1092,7 @@
       for (const vv in s.bld) if (s.bld[vv].p === p) GEO.V[vv].hexes.forEach(h => have.add(TERRAIN_RES[s.board.terrain[h]]));
       seen.forEach(r => { if (r && !have.has(r)) sc += 1.5; });
     }
-    for (const h of s.board.harbors) { const e = GEO.E[h.e]; if (e.a === v || e.b === v) sc += h.type === 'any' ? 1 : 0.8; }
+    for (const h of s.board.harbors) { const e = GEO.E[h.e]; if (e.a === v || e.b === v) sc += (h.type === 'any' ? 1 : 0.8) + (s.fleet ? 2.5 : 0); } // Seefahrt: Schiffe nur am Hafen
     return sc;
   }
   function topStartSpots(s, n) { useS(s);

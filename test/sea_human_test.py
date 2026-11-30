@@ -9,9 +9,10 @@ BIG = sys.argv[3] if len(sys.argv) > 3 else 'normal'
 CFG = {'players': [{'name': 'Testerin', 'color': 'red', 'type': 'human'}, {'name': 'Kapitän Kurt', 'color': 'blue', 'type': 'normal'}, {'name': 'Bäuerin Berta', 'color': 'orange', 'type': 'normal'}], 'opts': {'mode': 'sea', 'scen': SCEN, 'size': BIG, 'vp': 11}}
 INIT = "localStorage.setItem('ir_introSeen','1');localStorage.setItem('ir_music','false');localStorage.setItem('ir_localCfg',%s)" % json.dumps(json.dumps(CFG))
 TO_MY_TURN = """()=>{let s=G.clone(__A.S); const me=__A.me; s.players.forEach((p,i)=>p.bot=true); let now=Date.now();
- for(let k=0;k<4000;k++){ if(s.phase==='turn'&&G.actor(s)===me&&s.turn.mode==='main'&&s.turn.rolled&&G.shipBuildSpots(s,me).length) break;
+ for(let k=0;k<4000;k++){ if(s.phase==='turn'&&G.actor(s)===me&&s.turn.mode==='main'&&s.turn.rolled) break;
    const p=G.actor(s); const a=BOT.act(s,p); try{s=G.apply(s,p,a,now+=400)}catch(e){try{s=G.apply(s,p,{type:s.turn&&s.turn.mode==='sbp'?'sbpDone':'endTurn'},now+=400)}catch(e2){}} }
- s.players.forEach((p,i)=>p.bot=i!==me); s.fleet=s.fleet.filter(b=>b.p!==me); s.players[me].res={wood:4,brick:2,wool:2,grain:3,ore:0}; s.v++; __T.setState(s); return [s.phase, s.turn.mode, G.shipBuildSpots(s,me).length];}"""
+ s.players.forEach((p,i)=>p.bot=i!==me); s.fleet=s.fleet.filter(b=>b.p!==me);
+ if(!G.shipBuildSpots(s,me).length){ for(const hb of s.board.harbors){ const E=G.GEO.E[hb.e]; const v=[E.a,E.b].find(v=>!s.bld[v]&&G.GEO.V[v].adj.every(a=>!s.bld[a])); if(v!==undefined){ s.bld[v]={p:me,city:false}; if(G.shipBuildSpots(s,me).length) break; delete s.bld[v]; } } } s.players[me].res={wood:4,brick:2,wool:2,grain:3,ore:0}; s.v++; __T.setState(s); return [s.phase, s.turn.mode, G.shipBuildSpots(s,me).length];}"""
 center = "(sel)=>{const e=document.querySelector(sel); if(!e) return null; const r=e.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2];}"
 async def main():
     w, h = map(int, SIZE.split('x'))
