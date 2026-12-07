@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.7.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.7.1'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -175,6 +175,7 @@ function renderHome() {
       <div id="onlineBox"><p class="note">Verbinde …</p></div>
       <h3 class="caps">An diesem Gerät</h3>
       <div class="vlist">
+        ${(() => { const v = loadLocalSave(); if (!v) return ''; const d = new Date(v.t); return `<button class="btn gold big" data-act="resumeLocal">${I('play')} Letzte Partie fortsetzen</button><p class="note">Gespeichert am ${d.toLocaleDateString('de-CH')} um ${d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })} · ${v.s.players.map(p => esc(p.name)).join(', ')}</p>`; })()}
         <button class="btn green big" data-act="localSetup">${I('play')} Lokales Spiel einrichten</button>
         <button class="btn" data-act="quickBot">${I('robotico')} Schnellstart gegen 2 Computer</button>
         <div class="row"><button class="btn ghost" style="flex:1" data-act="help">${I('help')} Spielregeln</button><button class="btn ghost" style="flex:1" data-act="intro">▶ Intro</button><button class="btn ghost" style="flex:1" data-act="music" id="homeMus">${I(Music.on ? 'note' : 'nonote')} Musik ${Music.on ? 'an' : 'aus'}</button></div>
@@ -555,7 +556,23 @@ function setState(ns, local) {
   render();
   afterChange();
 }
-function afterChange() { scheduleBots(); localCover(); }
+function afterChange() { scheduleBots(); localCover(); saveLocal(); }
+/* ---------- Lokale Partie automatisch speichern (Browser dieses Geräts) ---------- */
+function saveLocal() {
+  const s = A.S; if (A.mode !== 'local' || !s) return;
+  if (s.phase === 'end') { clearLocalSave(); return; }
+  try { localStorage.setItem('ir_localSave', JSON.stringify({ gid: A.gid, t: Date.now(), s })); } catch (e) { }
+}
+function clearLocalSave() { try { localStorage.removeItem('ir_localSave'); } catch (e) { } }
+function loadLocalSave() { try { const v = JSON.parse(localStorage.getItem('ir_localSave') || 'null'); return v && v.s && v.s.phase !== 'end' ? v : null; } catch (e) { return null; } }
+function resumeLocal() {
+  const v = loadLocalSave(); if (!v) { toast('Kein gespeichertes Spiel gefunden.', true); renderHome(); return; }
+  A.mode = 'local'; A.gid = v.gid || ('local-' + v.t);
+  A.introSeen[(A.gid || '') + ':' + v.s.seed] = true;
+  if (v.s.deadline && v.s.opts && v.s.opts.timer) v.s.deadline = Date.now() + v.s.opts.timer * 1000; // Zeitlimit neu starten
+  if (v.s.turn && v.s.turn.deadline) v.s.turn.deadline = Date.now() + 30000;
+  startGame(v.s);
+}
 
 /* ---------- Statisches Brett ---------- */
 function drawStatic() {
@@ -1098,6 +1115,7 @@ document.addEventListener('click', e => {
   switch (act) {
     case 'localSetup': renderLocalSetup(); break;
     case 'startLocal': startLocal(); break;
+    case 'resumeLocal': resumeLocal(); break;
     case 'quickBot': quickBot(); break;
     case 'lpColor': case 'lpMove': case 'lpDel': case 'lpAdd': localAction(act, b); break;
     case 'home': closeModal(); stopWatch(); A.S = null; A.mode = null; clearTimeout(A.botTimer); document.body.classList.remove('xmas'); snow(false); try { history.replaceState(null, '', location.pathname); } catch (er) { } renderHome(); if (Net.ready) watchHome(); break;
