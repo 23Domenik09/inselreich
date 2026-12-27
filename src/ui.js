@@ -11,7 +11,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.7.1'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.8.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -804,19 +804,19 @@ function renderDock() {
   let acts = '';
   if (s.undo && s.undo.p === me && main) acts += `<button class="abtn" data-act="undo" title="Letzten Bau zurücknehmen">${I('undo')}<span>Zurück</span></button>`;
   if (s.phase === 'turn' && s.turn.mode === 'roadBuilding' && mine) acts += `<button class="abtn" data-act="endRB">${I('end')}<span>Fertig</span></button>`;
-  const ab = (k, label, cost, ok, act, icon, fb) => `<button class="abtn ${A.build === k ? 'on' : ''}" data-act="${act}" ${act === 'build' ? `data-k="${k}"` : ''} ${ok ? '' : 'disabled'}>${bi(icon, fb)}<span>${label}</span>${costIcons(cost)}</button>`;
+  const ab = (k, label, cost, ok, act, icon, fb) => `<button class="abtn ${A.build === k ? 'on' : ''}" data-act="${act}" data-cost="${k}" ${act === 'build' ? `data-k="${k}"` : ''} ${ok ? '' : 'aria-disabled="true"'}>${bi(icon, fb)}<span>${label}</span>${costIcons(cost)}</button>`;
   let bOpts = '';
   bOpts += ab('road', 'Strasse', G.costOf(s, 'road'), rolled && can(G.costOf(s, 'road')), 'build', 'b_road', 'roadico');
   bOpts += ab('settlement', 'Siedlung', COST.settlement, rolled && can(COST.settlement), 'build', 'b_house', 'house');
   bOpts += ab('city', 'Stadt', COST.city, rolled && can(COST.city) && G.legalCities(s, me).length, 'build', 'b_city', 'vp');
   if (s.fleet) {
     bOpts += ab('ship', 'Schiff', G.costOf(s, 'ship'), rolled && can(G.costOf(s, 'ship')) && G.shipBuildSpots(s, me).length, 'build', 'o_ship', 'ship');
-    bOpts += `<button class="abtn ${A.build === 'moveShip' ? 'on' : ''}" data-act="build" data-k="moveShip" ${main && s.turn.rolled && G.movableShips(s, me).length ? '' : 'disabled'}>${bi('o_ship', 'ship')}<span>Schiff segeln</span><span class="cost"><small>bis ${G.SHIP_STEPS} Felder</small></span></button>`;
+    bOpts += `<button class="abtn ${A.build === 'moveShip' ? 'on' : ''}" data-act="build" data-cost="moveShip" data-k="moveShip" ${main && s.turn.rolled && G.movableShips(s, me).length ? '' : 'aria-disabled="true"'}>${bi('o_ship', 'ship')}<span>Schiff segeln</span><span class="cost"><small>bis ${G.SHIP_STEPS} Felder</small></span></button>`;
   }
   bOpts += ab('dev', 'Entwicklung', COST.dev, rolled && can(COST.dev) && s.devDeck.length, 'buyDev', 'b_knight', 'cards');
   if (!rolled) A.bmenu = false;
   const bLabel = { road: 'Strasse', settlement: 'Siedlung', city: 'Stadt', ship: 'Schiff', moveShip: 'Segeln' }[A.build] || 'Bauen';
-  acts += `<button class="abtn bmtog ${A.build ? 'on' : ''} ${A.bmenu ? 'open' : ''}" data-act="bmenu" aria-expanded="${A.bmenu ? 'true' : 'false'}" ${rolled ? '' : 'disabled'}>${bi('b_house', 'house')}<span>${bLabel}</span></button><div class="bmenu ${A.bmenu ? 'open' : ''}" id="bmenu"><div class="bmhead">Was möchtest du bauen?</div>${bOpts}</div>`;
+  acts += `<button class="abtn bmtog ${A.build ? 'on' : ''} ${A.bmenu ? 'open' : ''}" data-act="bmenu" data-cost="all" aria-expanded="${A.bmenu ? 'true' : 'false'}" ${rolled ? '' : 'aria-disabled="true"'}>${bi('b_house', 'house')}<span>${bLabel}</span></button><div class="bmenu ${A.bmenu ? 'open' : ''}" id="bmenu"><div class="bmhead">Was möchtest du bauen?</div>${bOpts}</div>`;
   acts += `<button class="abtn" data-act="trade" ${rolled && !sbp ? '' : 'disabled'}>${I('trade')}<span>Handel</span></button>`;
   $('#actions').innerHTML = acts + primary;
 }
@@ -825,6 +825,53 @@ document.addEventListener('click', e => {
   if (!A.bmenu || (e.target.closest && e.target.closest('.bmenu,.bmtog'))) return;
   A.bmenu = false; const m = $('#bmenu'); if (m) m.classList.remove('open'); const t = $('.bmtog'); if (t) { t.classList.remove('open'); t.setAttribute('aria-expanded', 'false'); }
 }, true);
+
+/* ---------- Baukosten: Bautaste gedrückt halten ---------- */
+const HOLD_MS = 350;
+const COST_NAMES = { road: 'Strasse', settlement: 'Siedlung', city: 'Stadt', ship: 'Schiff', dev: 'Entwicklungskarte', moveShip: 'Schiff segeln' };
+function costRow(k) {
+  const s = A.S, res = s.players[A.me].res, cost = G.costOf(s, k) || COST[k], miss = [];
+  const cards = Object.keys(cost).map(r => {
+    const need = cost[r], have = Math.min(need, res[r] || 0); if (have < need) miss.push(`${need - have}× ${RES_DE[r]}`);
+    return `<span class="ct-res ${have < need ? 'miss' : 'ok'}">${resIcon(r)}<b>${have}/${need}</b><small>${RES_DE[r]}</small></span>`;
+  }).join('');
+  return { cards, miss };
+}
+function costTipHTML(k) {
+  if (k === 'moveShip') return `<h4>${COST_NAMES[k]}</h4><p class="ct-ok">Kostet nichts – bis ${G.SHIP_STEPS} Felder weit.</p>`;
+  if (k === 'all') return `<h4>Baukosten</h4>` + ['road', 'settlement', 'city'].concat(A.S.fleet ? ['ship'] : [], 'dev').map(x => { const c = costRow(x); return `<div class="ct-line ${c.miss.length ? '' : 'can'}"><b>${COST_NAMES[x]}</b><span class="ct-cards">${c.cards}</span></div>`; }).join('');
+  const c = costRow(k);
+  return `<h4>${COST_NAMES[k]}</h4><div class="ct-cards">${c.cards}</div>` + (c.miss.length ? `<p class="ct-miss">Dir fehlt: ${c.miss.join(', ')}</p>` : `<p class="ct-ok">Du hast alles, was du brauchst.</p>`);
+}
+function hideCostTip() { const o = $('#costTip'); if (o) o.remove(); }
+function showCostTip(k, rect) {
+  hideCostTip();
+  const o = document.createElement('div'); o.id = 'costTip'; o.className = 'costtip' + (k === 'all' ? ' all' : ''); o.setAttribute('role', 'tooltip'); o.innerHTML = costTipHTML(k);
+  document.body.appendChild(o);
+  const w = o.offsetWidth, h = o.offsetHeight;
+  o.style.left = Math.max(8, Math.min(innerWidth - w - 8, rect.left + rect.width / 2 - w / 2)) + 'px';
+  o.style.top = Math.max(8, rect.top - h - 12) + 'px';
+}
+(function initCostHold() {
+  let timer = null, held = false, at = null;
+  const end = () => { clearTimeout(timer); timer = null; at = null; hideCostTip(); if (held) setTimeout(() => { held = false; }, 60); };
+  document.addEventListener('pointerdown', e => {
+    end(); held = false;
+    const b = e.target.closest && e.target.closest('[data-cost]');
+    if (!b || !e.isPrimary || e.button > 0 || !A.S || A.me === null || A.me === undefined) return;
+    const k = b.dataset.cost, rect = b.getBoundingClientRect(); at = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => { timer = null; if (!A.S) return; held = true; showCostTip(k, rect); }, HOLD_MS);
+    // Falls die Leiste während des Haltens neu gezeichnet wird, meldet sich nur noch das alte Element
+    e.target.addEventListener('touchend', end, { once: true }); e.target.addEventListener('touchcancel', end, { once: true });
+  }, true);
+  document.addEventListener('pointermove', e => { if (timer && at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 14) { clearTimeout(timer); timer = null; } }, true);
+  ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, end, true));
+  window.addEventListener('blur', end);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
+  // Nach dem Halten darf das Loslassen nichts bauen; langes Drücken öffnet kein Browser-Menü
+  document.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('[data-cost]')) e.preventDefault(); });
+})();
 
 /* ---------- Verlauf & Chat ---------- */
 function logIcon(m, pc) {
@@ -1110,7 +1157,7 @@ function boardClick(target) {
 document.addEventListener('input', e => { if (e.target.id === 'musVol') { Music.setVol(+e.target.value); if (Music.on && !Music.playing) Music.start(); } });
 document.addEventListener('click', e => {
   Snd.ensure(); if (Music.on && !Music.playing) Music.start();
-  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
   const act = b.dataset.act, s = A.S;
   switch (act) {
     case 'localSetup': renderLocalSetup(); break;

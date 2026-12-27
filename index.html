@@ -163,8 +163,8 @@ h1,h2,h3{font-family:var(--fT);font-weight:800;line-height:1.05;margin:0;text-wr
 .sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px;flex:none}
 .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .abtn{display:grid;justify-items:center;gap:2px;min-width:64px;min-height:56px;padding:6px 8px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px;font-weight:800;transition:transform .12s,background .2s}
-.abtn:hover:not(:disabled){background:#4a3424}
-.abtn:disabled{opacity:.38;cursor:not-allowed}
+.abtn:hover:not(:disabled):not([aria-disabled=true]){background:#4a3424}
+.abtn:disabled,.abtn[aria-disabled=true]{opacity:.38;cursor:not-allowed}
 .abtn.on{background:var(--gold);color:#2a1a08}
 .abtn .cost{display:flex;gap:1px}
 .abtn .cost svg{width:12px;height:12px}
@@ -378,9 +378,9 @@ input,select{background:rgba(10,6,3,.55);border:1px solid #7a5428;box-shadow:ins
 .hand{align-items:center}
 .handlbl{writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--fT);font-size:12px;color:#c9ab72;letter-spacing:.1em;flex:none}
 .abtn{min-width:84px;min-height:74px;padding:6px 8px 4px;border-radius:12px;background:linear-gradient(180deg,#5c3b22,#352111);border:2px solid #8a6230;box-shadow:inset 0 0 0 1px rgba(255,220,150,.22),inset 0 -6px 12px rgba(0,0,0,.35),0 4px 0 #1c110a;font-family:var(--fT);font-size:13px;color:#f6ecd9;gap:1px;transition:transform .12s,box-shadow .2s,filter .2s}
-.abtn:hover:not(:disabled){filter:brightness(1.15);transform:translateY(-2px)}
+.abtn:hover:not(:disabled):not([aria-disabled=true]){filter:brightness(1.15);transform:translateY(-2px)}
 .abtn.on{background:linear-gradient(180deg,#ffe6a0,#d99a32);color:#2a1606;box-shadow:0 0 18px rgba(242,184,75,.6),0 4px 0 #6e4b1c}
-.abtn:disabled{filter:grayscale(.5);opacity:.5}
+.abtn:disabled,.abtn[aria-disabled=true]{filter:grayscale(.5);opacity:.5}
 .bico{width:36px;height:30px;object-fit:contain;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
 .bigbtn{display:flex;align-items:center;gap:12px;min-height:74px;padding:8px 26px 8px 14px;border-radius:14px;font-family:var(--fT);font-weight:800;font-size:24px;color:#2a1606;
   background:linear-gradient(180deg,#ffe9a8,#eab24b 45%,#b77a22);border:2px solid #fff0bf;box-shadow:inset 0 1px 0 #fff6d6,0 0 0 3px #6e4b1c,0 5px 0 3px #3a230d,0 12px 26px rgba(0,0,0,.5);text-shadow:0 1px 0 rgba(255,240,200,.6);transition:transform .12s,filter .2s}
@@ -639,6 +639,27 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
 .trailer.calm .tr-cap{transition:opacity .3s}
 @media(max-width:600px){.tr-cap{bottom:calc(env(safe-area-inset-bottom) + 14vh)}}
 @media(max-aspect-ratio:4/5){.tr-v{left:-22%;right:22%}}
+/* Baukosten beim Gedrückthalten */
+[data-cost]{touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+[data-cost] *{pointer-events:none;-webkit-touch-callout:none}
+.costtip{position:fixed;z-index:400;pointer-events:none;max-width:calc(100vw - 16px);padding:12px 16px;border-radius:14px;background:linear-gradient(180deg,#4a2f1b,#2b1a0e);border:2px solid #b98a44;color:#f8ead0;box-shadow:0 12px 34px rgba(0,0,0,.6);text-align:center;animation:ctIn .14s ease-out}
+@keyframes ctIn{from{opacity:0;transform:translateY(8px)}}
+.costtip h4{margin:0 0 8px;font-size:18px;color:var(--gold2)}
+.costtip p{margin:9px 0 0;font-size:15px;font-weight:700}
+.ct-ok{color:#a9e08a}.ct-miss{color:#ff9c8a}
+.ct-cards{display:flex;gap:10px;justify-content:center}
+.ct-res{display:grid;justify-items:center;gap:2px;padding:5px 7px;border-radius:10px;border:2px solid transparent;min-width:56px}
+.ct-res .ri.rimg{width:34px;height:48px}.ct-res svg{width:34px;height:34px}
+.ct-res b{font-size:16px}.ct-res small{font-size:12px;opacity:.9}
+.ct-res.ok b{color:#a9e08a}
+.ct-res.miss{border-color:#e0523f;background:rgba(200,50,35,.24)}.ct-res.miss b{color:#ff9c8a}
+.costtip.all{text-align:left}
+.ct-line{display:grid;grid-template-columns:minmax(96px,auto) 1fr;gap:10px;align-items:center;padding:4px 0;border-top:1px solid rgba(255,220,150,.16)}
+.ct-line>b{font-size:14px}.ct-line.can>b{color:#a9e08a}
+.ct-line .ct-cards{justify-content:flex-start;gap:5px}
+.ct-line .ct-res{min-width:0;padding:2px 4px;grid-auto-flow:column;align-items:center}
+.ct-line .ct-res .ri.rimg{width:17px;height:24px}.ct-line .ct-res b{font-size:13px}.ct-line .ct-res small{display:none}
+@media(prefers-reduced-motion:reduce){.costtip{animation:none}}
 </style>
 </head>
 <body>
@@ -883,13 +904,38 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
     }
     hs = ord.map(i => hs[i]);
     for (let i = 0; i < hs.length; i++) {
-      const a = hs[i], b = hs[(i + 1) % hs.length], prev = { [a]: -1 }, q = [a];
-      while (q.length && prev[b] === undefined) { const h = q.shift(); for (const n of GEO.H[h].nb) if (prev[n] === undefined && isSea(n)) { prev[n] = h; q.push(n); } }
-      if (prev[b] === undefined) return GEO.route.slice();
-      const seg = []; for (let h = b; h !== a; h = prev[h]) seg.push(h);
-      route.push(a, ...seg.reverse().slice(0, -1));
+      const a = hs[i], b = hs[(i + 1) % hs.length];
+      // kürzester Weg a → b, möglichst ohne auf das eben verlassene Feld zurückzufahren
+      const seg = seaPath(a, b, route.length ? route[route.length - 1] : -1, isSea) || seaPath(a, b, -1, isSea);
+      if (!seg) return GEO.route.slice();
+      route.push(a, ...seg.slice(0, -1));
     }
-    return route;
+    return trimSpurs(route);
+  }
+  // Breitensuche über (Feld, Vorgänger): verbietet direktes Umkehren. Liefert die Felder nach a bis und mit b.
+  function seaPath(a, b, from, isSea) {
+    const key = (h, p) => h * 1000 + p + 1, seen = { [key(a, from)]: null }, q = [[a, from]];
+    while (q.length) {
+      const [h, p] = q.shift();
+      if (h === b) { const out = []; let c = [h, p]; while (c) { out.push(c[0]); c = seen[key(c[0], c[1])]; } return out.reverse().slice(1); }
+      for (const n of GEO.H[h].nb) { if (n === p || !isSea(n) || seen[key(n, h)] !== undefined) continue; seen[key(n, h)] = [h, p]; q.push([n, h]); }
+    }
+    return null;
+  }
+  // Sackgassen (x, y, x) aus dem Rundkurs schneiden – sonst stünde das Schiff nach 2 Feldern wieder am selben Ort
+  function trimSpurs(route) {
+    const R = route.slice(); let again = true;
+    while (again && R.length > 4) {
+      again = false;
+      for (let k = 0; k < R.length; k++) {
+        const n = R.length, a = R[k], b = R[(k + 1) % n], c = R[(k + 2) % n];
+        if (a === b) R.splice(k, 1);
+        else if (a === c) [(k + 1) % n, (k + 2) % n].sort((x, y) => y - x).forEach(i => R.splice(i, 1));
+        else continue;
+        again = true; break;
+      }
+    }
+    return R;
   }
   function islandsVaried(terrain) {
     const cnt = {};
@@ -1620,8 +1666,12 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
   // Piratenschiff: fährt zu Beginn jeder Runde seine Route weiter und plündert alle, die an seinem Meerfeld bauen oder ankern.
   function movePirate(s, steps) {
     const R = s.board.route || GEO.route; if (!s.fleet || !R || !R.length) return;
-    let i = R.indexOf(s.board.pirate); if (i < 0) i = 0;
-    const h = R[(i + steps) % R.length]; s.board.pirate = h;
+    // Die Route kann ein Meerfeld mehrmals kreuzen: darum die Position auf der Route merken, nicht nur das Feld.
+    const from = s.board.pirate;
+    let i = s.board.pirI; if (i === undefined || R[i] !== from) i = Math.max(0, R.indexOf(from));
+    for (let g = 0; g < R.length && R[(i + steps) % R.length] === from; g++) steps++; // nie stehen bleiben (auch bei älteren Spielständen)
+    s.board.pirI = (i + steps) % R.length;
+    const h = R[s.board.pirI]; s.board.pirate = h;
     const hit = new Set(), passed = [];
     for (const v of hexVs(h)) { const b = s.bld[v]; if (b && b.p !== 'N') hit.add(b.p); }
     for (const b of s.fleet) if (b.h === h) hit.add(b.p);
@@ -2830,7 +2880,7 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.7.1'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.8.0'; window.IR_VERSION = APP_VERSION;
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -3623,19 +3673,19 @@ function renderDock() {
   let acts = '';
   if (s.undo && s.undo.p === me && main) acts += `<button class="abtn" data-act="undo" title="Letzten Bau zurücknehmen">${I('undo')}<span>Zurück</span></button>`;
   if (s.phase === 'turn' && s.turn.mode === 'roadBuilding' && mine) acts += `<button class="abtn" data-act="endRB">${I('end')}<span>Fertig</span></button>`;
-  const ab = (k, label, cost, ok, act, icon, fb) => `<button class="abtn ${A.build === k ? 'on' : ''}" data-act="${act}" ${act === 'build' ? `data-k="${k}"` : ''} ${ok ? '' : 'disabled'}>${bi(icon, fb)}<span>${label}</span>${costIcons(cost)}</button>`;
+  const ab = (k, label, cost, ok, act, icon, fb) => `<button class="abtn ${A.build === k ? 'on' : ''}" data-act="${act}" data-cost="${k}" ${act === 'build' ? `data-k="${k}"` : ''} ${ok ? '' : 'aria-disabled="true"'}>${bi(icon, fb)}<span>${label}</span>${costIcons(cost)}</button>`;
   let bOpts = '';
   bOpts += ab('road', 'Strasse', G.costOf(s, 'road'), rolled && can(G.costOf(s, 'road')), 'build', 'b_road', 'roadico');
   bOpts += ab('settlement', 'Siedlung', COST.settlement, rolled && can(COST.settlement), 'build', 'b_house', 'house');
   bOpts += ab('city', 'Stadt', COST.city, rolled && can(COST.city) && G.legalCities(s, me).length, 'build', 'b_city', 'vp');
   if (s.fleet) {
     bOpts += ab('ship', 'Schiff', G.costOf(s, 'ship'), rolled && can(G.costOf(s, 'ship')) && G.shipBuildSpots(s, me).length, 'build', 'o_ship', 'ship');
-    bOpts += `<button class="abtn ${A.build === 'moveShip' ? 'on' : ''}" data-act="build" data-k="moveShip" ${main && s.turn.rolled && G.movableShips(s, me).length ? '' : 'disabled'}>${bi('o_ship', 'ship')}<span>Schiff segeln</span><span class="cost"><small>bis ${G.SHIP_STEPS} Felder</small></span></button>`;
+    bOpts += `<button class="abtn ${A.build === 'moveShip' ? 'on' : ''}" data-act="build" data-cost="moveShip" data-k="moveShip" ${main && s.turn.rolled && G.movableShips(s, me).length ? '' : 'aria-disabled="true"'}>${bi('o_ship', 'ship')}<span>Schiff segeln</span><span class="cost"><small>bis ${G.SHIP_STEPS} Felder</small></span></button>`;
   }
   bOpts += ab('dev', 'Entwicklung', COST.dev, rolled && can(COST.dev) && s.devDeck.length, 'buyDev', 'b_knight', 'cards');
   if (!rolled) A.bmenu = false;
   const bLabel = { road: 'Strasse', settlement: 'Siedlung', city: 'Stadt', ship: 'Schiff', moveShip: 'Segeln' }[A.build] || 'Bauen';
-  acts += `<button class="abtn bmtog ${A.build ? 'on' : ''} ${A.bmenu ? 'open' : ''}" data-act="bmenu" aria-expanded="${A.bmenu ? 'true' : 'false'}" ${rolled ? '' : 'disabled'}>${bi('b_house', 'house')}<span>${bLabel}</span></button><div class="bmenu ${A.bmenu ? 'open' : ''}" id="bmenu"><div class="bmhead">Was möchtest du bauen?</div>${bOpts}</div>`;
+  acts += `<button class="abtn bmtog ${A.build ? 'on' : ''} ${A.bmenu ? 'open' : ''}" data-act="bmenu" data-cost="all" aria-expanded="${A.bmenu ? 'true' : 'false'}" ${rolled ? '' : 'aria-disabled="true"'}>${bi('b_house', 'house')}<span>${bLabel}</span></button><div class="bmenu ${A.bmenu ? 'open' : ''}" id="bmenu"><div class="bmhead">Was möchtest du bauen?</div>${bOpts}</div>`;
   acts += `<button class="abtn" data-act="trade" ${rolled && !sbp ? '' : 'disabled'}>${I('trade')}<span>Handel</span></button>`;
   $('#actions').innerHTML = acts + primary;
 }
@@ -3644,6 +3694,53 @@ document.addEventListener('click', e => {
   if (!A.bmenu || (e.target.closest && e.target.closest('.bmenu,.bmtog'))) return;
   A.bmenu = false; const m = $('#bmenu'); if (m) m.classList.remove('open'); const t = $('.bmtog'); if (t) { t.classList.remove('open'); t.setAttribute('aria-expanded', 'false'); }
 }, true);
+
+/* ---------- Baukosten: Bautaste gedrückt halten ---------- */
+const HOLD_MS = 350;
+const COST_NAMES = { road: 'Strasse', settlement: 'Siedlung', city: 'Stadt', ship: 'Schiff', dev: 'Entwicklungskarte', moveShip: 'Schiff segeln' };
+function costRow(k) {
+  const s = A.S, res = s.players[A.me].res, cost = G.costOf(s, k) || COST[k], miss = [];
+  const cards = Object.keys(cost).map(r => {
+    const need = cost[r], have = Math.min(need, res[r] || 0); if (have < need) miss.push(`${need - have}× ${RES_DE[r]}`);
+    return `<span class="ct-res ${have < need ? 'miss' : 'ok'}">${resIcon(r)}<b>${have}/${need}</b><small>${RES_DE[r]}</small></span>`;
+  }).join('');
+  return { cards, miss };
+}
+function costTipHTML(k) {
+  if (k === 'moveShip') return `<h4>${COST_NAMES[k]}</h4><p class="ct-ok">Kostet nichts – bis ${G.SHIP_STEPS} Felder weit.</p>`;
+  if (k === 'all') return `<h4>Baukosten</h4>` + ['road', 'settlement', 'city'].concat(A.S.fleet ? ['ship'] : [], 'dev').map(x => { const c = costRow(x); return `<div class="ct-line ${c.miss.length ? '' : 'can'}"><b>${COST_NAMES[x]}</b><span class="ct-cards">${c.cards}</span></div>`; }).join('');
+  const c = costRow(k);
+  return `<h4>${COST_NAMES[k]}</h4><div class="ct-cards">${c.cards}</div>` + (c.miss.length ? `<p class="ct-miss">Dir fehlt: ${c.miss.join(', ')}</p>` : `<p class="ct-ok">Du hast alles, was du brauchst.</p>`);
+}
+function hideCostTip() { const o = $('#costTip'); if (o) o.remove(); }
+function showCostTip(k, rect) {
+  hideCostTip();
+  const o = document.createElement('div'); o.id = 'costTip'; o.className = 'costtip' + (k === 'all' ? ' all' : ''); o.setAttribute('role', 'tooltip'); o.innerHTML = costTipHTML(k);
+  document.body.appendChild(o);
+  const w = o.offsetWidth, h = o.offsetHeight;
+  o.style.left = Math.max(8, Math.min(innerWidth - w - 8, rect.left + rect.width / 2 - w / 2)) + 'px';
+  o.style.top = Math.max(8, rect.top - h - 12) + 'px';
+}
+(function initCostHold() {
+  let timer = null, held = false, at = null;
+  const end = () => { clearTimeout(timer); timer = null; at = null; hideCostTip(); if (held) setTimeout(() => { held = false; }, 60); };
+  document.addEventListener('pointerdown', e => {
+    end(); held = false;
+    const b = e.target.closest && e.target.closest('[data-cost]');
+    if (!b || !e.isPrimary || e.button > 0 || !A.S || A.me === null || A.me === undefined) return;
+    const k = b.dataset.cost, rect = b.getBoundingClientRect(); at = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => { timer = null; if (!A.S) return; held = true; showCostTip(k, rect); }, HOLD_MS);
+    // Falls die Leiste während des Haltens neu gezeichnet wird, meldet sich nur noch das alte Element
+    e.target.addEventListener('touchend', end, { once: true }); e.target.addEventListener('touchcancel', end, { once: true });
+  }, true);
+  document.addEventListener('pointermove', e => { if (timer && at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 14) { clearTimeout(timer); timer = null; } }, true);
+  ['pointerup', 'pointercancel'].forEach(n => window.addEventListener(n, end, true));
+  window.addEventListener('blur', end);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
+  // Nach dem Halten darf das Loslassen nichts bauen; langes Drücken öffnet kein Browser-Menü
+  document.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('[data-cost]')) e.preventDefault(); });
+})();
 
 /* ---------- Verlauf & Chat ---------- */
 function logIcon(m, pc) {
@@ -3929,7 +4026,7 @@ function boardClick(target) {
 document.addEventListener('input', e => { if (e.target.id === 'musVol') { Music.setVol(+e.target.value); if (Music.on && !Music.playing) Music.start(); } });
 document.addEventListener('click', e => {
   Snd.ensure(); if (Music.on && !Music.playing) Music.start();
-  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
   const act = b.dataset.act, s = A.S;
   switch (act) {
     case 'localSetup': renderLocalSetup(); break;

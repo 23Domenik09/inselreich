@@ -230,13 +230,38 @@
     }
     hs = ord.map(i => hs[i]);
     for (let i = 0; i < hs.length; i++) {
-      const a = hs[i], b = hs[(i + 1) % hs.length], prev = { [a]: -1 }, q = [a];
-      while (q.length && prev[b] === undefined) { const h = q.shift(); for (const n of GEO.H[h].nb) if (prev[n] === undefined && isSea(n)) { prev[n] = h; q.push(n); } }
-      if (prev[b] === undefined) return GEO.route.slice();
-      const seg = []; for (let h = b; h !== a; h = prev[h]) seg.push(h);
-      route.push(a, ...seg.reverse().slice(0, -1));
+      const a = hs[i], b = hs[(i + 1) % hs.length];
+      // kürzester Weg a → b, möglichst ohne auf das eben verlassene Feld zurückzufahren
+      const seg = seaPath(a, b, route.length ? route[route.length - 1] : -1, isSea) || seaPath(a, b, -1, isSea);
+      if (!seg) return GEO.route.slice();
+      route.push(a, ...seg.slice(0, -1));
     }
-    return route;
+    return trimSpurs(route);
+  }
+  // Breitensuche über (Feld, Vorgänger): verbietet direktes Umkehren. Liefert die Felder nach a bis und mit b.
+  function seaPath(a, b, from, isSea) {
+    const key = (h, p) => h * 1000 + p + 1, seen = { [key(a, from)]: null }, q = [[a, from]];
+    while (q.length) {
+      const [h, p] = q.shift();
+      if (h === b) { const out = []; let c = [h, p]; while (c) { out.push(c[0]); c = seen[key(c[0], c[1])]; } return out.reverse().slice(1); }
+      for (const n of GEO.H[h].nb) { if (n === p || !isSea(n) || seen[key(n, h)] !== undefined) continue; seen[key(n, h)] = [h, p]; q.push([n, h]); }
+    }
+    return null;
+  }
+  // Sackgassen (x, y, x) aus dem Rundkurs schneiden – sonst stünde das Schiff nach 2 Feldern wieder am selben Ort
+  function trimSpurs(route) {
+    const R = route.slice(); let again = true;
+    while (again && R.length > 4) {
+      again = false;
+      for (let k = 0; k < R.length; k++) {
+        const n = R.length, a = R[k], b = R[(k + 1) % n], c = R[(k + 2) % n];
+        if (a === b) R.splice(k, 1);
+        else if (a === c) [(k + 1) % n, (k + 2) % n].sort((x, y) => y - x).forEach(i => R.splice(i, 1));
+        else continue;
+        again = true; break;
+      }
+    }
+    return R;
   }
   function islandsVaried(terrain) {
     const cnt = {};
@@ -967,8 +992,12 @@
   // Piratenschiff: fährt zu Beginn jeder Runde seine Route weiter und plündert alle, die an seinem Meerfeld bauen oder ankern.
   function movePirate(s, steps) {
     const R = s.board.route || GEO.route; if (!s.fleet || !R || !R.length) return;
-    let i = R.indexOf(s.board.pirate); if (i < 0) i = 0;
-    const h = R[(i + steps) % R.length]; s.board.pirate = h;
+    // Die Route kann ein Meerfeld mehrmals kreuzen: darum die Position auf der Route merken, nicht nur das Feld.
+    const from = s.board.pirate;
+    let i = s.board.pirI; if (i === undefined || R[i] !== from) i = Math.max(0, R.indexOf(from));
+    for (let g = 0; g < R.length && R[(i + steps) % R.length] === from; g++) steps++; // nie stehen bleiben (auch bei älteren Spielständen)
+    s.board.pirI = (i + steps) % R.length;
+    const h = R[s.board.pirI]; s.board.pirate = h;
     const hit = new Set(), passed = [];
     for (const v of hexVs(h)) { const b = s.bld[v]; if (b && b.p !== 'N') hit.add(b.p); }
     for (const b of s.fleet) if (b.h === h) hit.add(b.p);

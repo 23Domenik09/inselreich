@@ -163,8 +163,8 @@ h1,h2,h3{font-family:var(--fT);font-weight:800;line-height:1.05;margin:0;text-wr
 .sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px;flex:none}
 .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .abtn{display:grid;justify-items:center;gap:2px;min-width:64px;min-height:56px;padding:6px 8px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px;font-weight:800;transition:transform .12s,background .2s}
-.abtn:hover:not(:disabled){background:#4a3424}
-.abtn:disabled{opacity:.38;cursor:not-allowed}
+.abtn:hover:not(:disabled):not([aria-disabled=true]){background:#4a3424}
+.abtn:disabled,.abtn[aria-disabled=true]{opacity:.38;cursor:not-allowed}
 .abtn.on{background:var(--gold);color:#2a1a08}
 .abtn .cost{display:flex;gap:1px}
 .abtn .cost svg{width:12px;height:12px}
@@ -378,9 +378,9 @@ input,select{background:rgba(10,6,3,.55);border:1px solid #7a5428;box-shadow:ins
 .hand{align-items:center}
 .handlbl{writing-mode:vertical-rl;transform:rotate(180deg);font-family:var(--fT);font-size:12px;color:#c9ab72;letter-spacing:.1em;flex:none}
 .abtn{min-width:84px;min-height:74px;padding:6px 8px 4px;border-radius:12px;background:linear-gradient(180deg,#5c3b22,#352111);border:2px solid #8a6230;box-shadow:inset 0 0 0 1px rgba(255,220,150,.22),inset 0 -6px 12px rgba(0,0,0,.35),0 4px 0 #1c110a;font-family:var(--fT);font-size:13px;color:#f6ecd9;gap:1px;transition:transform .12s,box-shadow .2s,filter .2s}
-.abtn:hover:not(:disabled){filter:brightness(1.15);transform:translateY(-2px)}
+.abtn:hover:not(:disabled):not([aria-disabled=true]){filter:brightness(1.15);transform:translateY(-2px)}
 .abtn.on{background:linear-gradient(180deg,#ffe6a0,#d99a32);color:#2a1606;box-shadow:0 0 18px rgba(242,184,75,.6),0 4px 0 #6e4b1c}
-.abtn:disabled{filter:grayscale(.5);opacity:.5}
+.abtn:disabled,.abtn[aria-disabled=true]{filter:grayscale(.5);opacity:.5}
 .bico{width:36px;height:30px;object-fit:contain;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
 .bigbtn{display:flex;align-items:center;gap:12px;min-height:74px;padding:8px 26px 8px 14px;border-radius:14px;font-family:var(--fT);font-weight:800;font-size:24px;color:#2a1606;
   background:linear-gradient(180deg,#ffe9a8,#eab24b 45%,#b77a22);border:2px solid #fff0bf;box-shadow:inset 0 1px 0 #fff6d6,0 0 0 3px #6e4b1c,0 5px 0 3px #3a230d,0 12px 26px rgba(0,0,0,.5);text-shadow:0 1px 0 rgba(255,240,200,.6);transition:transform .12s,filter .2s}
@@ -639,6 +639,27 @@ body.replaying #gHi,body.replaying #gTips,body.replaying #gCollect,body.replayin
 .trailer.calm .tr-cap{transition:opacity .3s}
 @media(max-width:600px){.tr-cap{bottom:calc(env(safe-area-inset-bottom) + 14vh)}}
 @media(max-aspect-ratio:4/5){.tr-v{left:-22%;right:22%}}
+/* Baukosten beim Gedrückthalten */
+[data-cost]{touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+[data-cost] *{pointer-events:none;-webkit-touch-callout:none}
+.costtip{position:fixed;z-index:400;pointer-events:none;max-width:calc(100vw - 16px);padding:12px 16px;border-radius:14px;background:linear-gradient(180deg,#4a2f1b,#2b1a0e);border:2px solid #b98a44;color:#f8ead0;box-shadow:0 12px 34px rgba(0,0,0,.6);text-align:center;animation:ctIn .14s ease-out}
+@keyframes ctIn{from{opacity:0;transform:translateY(8px)}}
+.costtip h4{margin:0 0 8px;font-size:18px;color:var(--gold2)}
+.costtip p{margin:9px 0 0;font-size:15px;font-weight:700}
+.ct-ok{color:#a9e08a}.ct-miss{color:#ff9c8a}
+.ct-cards{display:flex;gap:10px;justify-content:center}
+.ct-res{display:grid;justify-items:center;gap:2px;padding:5px 7px;border-radius:10px;border:2px solid transparent;min-width:56px}
+.ct-res .ri.rimg{width:34px;height:48px}.ct-res svg{width:34px;height:34px}
+.ct-res b{font-size:16px}.ct-res small{font-size:12px;opacity:.9}
+.ct-res.ok b{color:#a9e08a}
+.ct-res.miss{border-color:#e0523f;background:rgba(200,50,35,.24)}.ct-res.miss b{color:#ff9c8a}
+.costtip.all{text-align:left}
+.ct-line{display:grid;grid-template-columns:minmax(96px,auto) 1fr;gap:10px;align-items:center;padding:4px 0;border-top:1px solid rgba(255,220,150,.16)}
+.ct-line>b{font-size:14px}.ct-line.can>b{color:#a9e08a}
+.ct-line .ct-cards{justify-content:flex-start;gap:5px}
+.ct-line .ct-res{min-width:0;padding:2px 4px;grid-auto-flow:column;align-items:center}
+.ct-line .ct-res .ri.rimg{width:17px;height:24px}.ct-line .ct-res b{font-size:13px}.ct-line .ct-res small{display:none}
+@media(prefers-reduced-motion:reduce){.costtip{animation:none}}
 </style>
 </head>
 <body>
