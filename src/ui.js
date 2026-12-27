@@ -11,7 +11,8 @@ const COLORS = { red: { hex: '#d64545', de: 'Rot' }, blue: { hex: '#3a6fd8', de:
 const CORDER = ['red', 'blue', 'orange', 'white', 'green', 'purple'];
 const maxPlayers = o => (o && o.size === 'big') ? 6 : 4;
 const NEUTRAL = '#8c8c8c';
-const APP_VERSION = '5.8.0'; window.IR_VERSION = APP_VERSION;
+const APP_VERSION = '5.9.0'; window.IR_VERSION = APP_VERSION;
+const CHIP_SCALE = 1.32; // Zahlenplättchen: ein Drittel grösser für gute Lesbarkeit
 const GAME_URL = 'https://claude.ai/artifact/PRarV7UVGLfwLb4uirXAZ3';
 const webHosted = () => /^https?:$/.test(location.protocol) && !/claude\.ai|claudeusercontent|anthropic/.test(location.hostname);
 const inviteLink = id => (Net.mode === 'p2p' && webHosted() ? location.origin + location.pathname : GAME_URL) + '#spiel-' + id;
@@ -29,7 +30,7 @@ const A = {
 /* ---------- Ton ---------- */
 const Snd = {
   ctx: null,
-  ensure() { if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); return this.ctx; },
+  ensure() { if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (this.ctx && this.ctx.state !== 'running') this.ctx.resume(); return this.ctx; },
   tone(f, d, type, vol, delay) {
     if (!A.sound) return; const c = this.ensure(); if (!c) return;
     const t = c.currentTime + (delay || 0), o = c.createOscillator(), g = c.createGain();
@@ -49,6 +50,8 @@ const Snd = {
   build() { this.tone(180, 0.18, 'triangle', 0.25); this.noise(0.08, 0.15, 0, 300); },
   card() { this.noise(0.12, 0.12, 0, 3000); },
   turn() { this.tone(660, 0.18, 'sine', 0.12); this.tone(880, 0.25, 'sine', 0.12, 0.12); },
+  // Glocke: Grundton mit schnell verklingenden Obertönen, zweimal angeschlagen
+  bell() { [0, .32].forEach((d, k) => [[1, 1.5, .3], [2.01, 1, .16], [2.99, .6, .09], [4.17, .35, .06]].forEach(([m, len, v]) => this.tone((k ? 988 : 784) * m, len, 'sine', v, d))); },
   bad() { this.tone(220, 0.3, 'sawtooth', 0.06); },
   tick() { this.tone(1200, 0.04, 'square', 0.03); },
   win() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.35, 'triangle', 0.15, i * 0.14)); }
@@ -147,7 +150,7 @@ function toast(msg, err) {
   setTimeout(() => d.remove(), 3300); if (err) Snd.bad();
 }
 function banner(text) { const b = $('#banner'); b.innerHTML = `<div>${esc(text)}</div>`; b.classList.remove('hidden'); clearTimeout(banner.t); banner.t = setTimeout(() => b.classList.add('hidden'), 1700); }
-function show(id) { ['home', 'lobby', 'localSetup', 'game'].forEach(s => $('#' + s).classList.toggle('hidden', s !== id)); A.screen = id; }
+function show(id) { ['home', 'lobby', 'localSetup', 'game'].forEach(s => $('#' + s).classList.toggle('hidden', s !== id)); A.screen = id; setTimeout(keepAwake, 0); }
 
 function mySeat() {
   const s = A.S; if (!s) return null;
@@ -556,7 +559,30 @@ function setState(ns, local) {
   render();
   afterChange();
 }
-function afterChange() { scheduleBots(); localCover(); saveLocal(); }
+function afterChange() { scheduleBots(); localCover(); saveLocal(); setupSignal(); keepAwake(); }
+/* ---------- „Du bist dran“: Glocke und Vibration, Bildschirm bleibt an ---------- */
+function turnSignal() {
+  Snd.bell();
+  if (navigator.vibrate) { try { navigator.vibrate([180, 90, 180]); } catch (e) { } }
+}
+function setupSignal() { // auch in der Gründungsphase melden, sobald man an die Reihe kommt
+  const s = A.S, a = s && s.phase === 'setup' ? G.actor(s) : null;
+  if (a !== null && a !== A.sigActor && a === A.me && !s.players[a].bot) turnSignal();
+  A.sigActor = a;
+}
+let wakeLock = null, wakeBusy = false;
+async function keepAwake() {
+  const want = A.screen === 'game' && A.S && A.S.phase !== 'end' && !document.hidden;
+  if (!navigator.wakeLock || wakeBusy || want === !!wakeLock) return;
+  wakeBusy = true;
+  try {
+    if (want) { const w = await navigator.wakeLock.request('screen'); wakeLock = w; w.addEventListener('release', () => { if (wakeLock === w) wakeLock = null; }); }
+    else { const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) { } // z. B. Energiesparmodus: dann bleibt das normale Verhalten
+  wakeBusy = false;
+}
+document.addEventListener('visibilitychange', keepAwake);
+setInterval(keepAwake, 15000);
 /* ---------- Lokale Partie automatisch speichern (Browser dieses Geräts) ---------- */
 function saveLocal() {
   const s = A.S; if (A.mode !== 'local' || !s) return;
@@ -598,8 +624,8 @@ function drawStatic() {
     const n = s.board.num[i]; if (!n) return;
     const hx = GEO.H[i], red = n === 6 || n === 8, p = PIPS[n];
     let pips = ''; for (let k = 0; k < p; k++) pips += `<circle cx="${((k - (p - 1) / 2) * .065).toFixed(3)}" cy=".17" r=".024" fill="${red ? '#c0392b' : '#3a2a1c'}"/>`;
-    c += `<g class="chip" data-h="${i}" transform="translate(${hx.x.toFixed(3)} ${hx.y.toFixed(3)})"><g class="cin"><circle r=".32" cy=".03" fill="rgba(0,0,0,.35)"/><circle r=".31" fill="url(#gradChip)" stroke="#8b6b43" stroke-width=".022"/><circle r=".26" fill="none" stroke="rgba(139,107,67,.35)" stroke-width=".01"/>` +
-      `<text y=".08" text-anchor="middle" font-family="Alegreya SC,Georgia,serif" font-weight="800" font-size="${red ? .3 : .27}" fill="${red ? '#c0392b' : '#2b2118'}">${n}</text>${pips}</g></g>`;
+    c += `<g class="chip" data-h="${i}" transform="translate(${hx.x.toFixed(3)} ${hx.y.toFixed(3)})"><g class="cin"><g transform="scale(${CHIP_SCALE})"><circle r=".32" cy=".03" fill="rgba(0,0,0,.35)"/><circle r=".31" fill="url(#gradChip)" stroke="#8b6b43" stroke-width=".022"/><circle r=".26" fill="none" stroke="rgba(139,107,67,.35)" stroke-width=".01"/>` +
+      `<text y=".08" text-anchor="middle" font-family="Alegreya SC,Georgia,serif" font-weight="800" font-size="${red ? .3 : .27}" fill="${red ? '#c0392b' : '#2b2118'}">${n}</text>${pips}</g></g></g>`;
   });
   $('#gChip').innerHTML = c;
   let hb = '';
@@ -610,7 +636,7 @@ function drawStatic() {
     const pier = (v) => { const px = v.x + (bx - v.x) * .55, py = v.y + (by - v.y) * .55; return `<line x1="${v.x.toFixed(3)}" y1="${v.y.toFixed(3)}" x2="${px.toFixed(3)}" y2="${py.toFixed(3)}" stroke="#5a3a1c" stroke-width=".13" stroke-linecap="round"/><line x1="${v.x.toFixed(3)}" y1="${v.y.toFixed(3)}" x2="${px.toFixed(3)}" y2="${py.toFixed(3)}" stroke="#b07a45" stroke-width=".08" stroke-linecap="round" stroke-dasharray=".06 .03"/>`; };
     const BH = window.IMG_BOATS, jx = mx + (sh.x - mx) * .32, jy = my + (sh.y - my) * .32;
     const jetty = BH ? `<image href="${BH.harbor}" x="${(jx - .5).toFixed(3)}" y="${(jy - .42).toFixed(3)}" width="1" height=".81"/>` : pier(va) + pier(vb);
-    hb += `<g class="harb">${jetty}<g transform="translate(${bx.toFixed(3)} ${by.toFixed(3)}) scale(${BH ? .9 : 1})"><circle r=".36" fill="rgba(0,0,0,.3)" cy=".04"/><circle r=".35" fill="#f6ead0" stroke="#8b6b43" stroke-width=".025"/>` +
+    hb += `<g class="harb">${jetty}<g transform="translate(${bx.toFixed(3)} ${by.toFixed(3)}) scale(${BH ? 1.08 : 1.1})"><circle r=".36" fill="rgba(0,0,0,.3)" cy=".04"/><circle r=".35" fill="#f6ead0" stroke="#8b6b43" stroke-width=".025"/>` +
       (hr.type !== 'any' && window.IMG ? `<rect x="-.135" y="-.29" width=".27" height=".38" rx=".03" fill="#efe0bd" stroke="#8b6b43" stroke-width=".015"/><image href="${IMG.cards[hr.type]}" x="-.115" y="-.27" width=".23" height=".34" preserveAspectRatio="xMidYMid slice"/>` : `<use href="#i-${hr.type}" x="-.2" y="-.29" width=".4" height=".4"/>`) +
       `<text y=".24" text-anchor="middle" font-family="Alegreya Sans,sans-serif" font-weight="900" font-size=".16" fill="#5a3a1c">${hr.type === 'any' ? '3:1' : '2:1'}</text></g></g>`;
   });
@@ -998,7 +1024,8 @@ function stepRow(side, r, val, max) { return `<div class="pick"><div class="rcar
 function userModalHTML(k) {
   const s = A.S, me = A.me, p = s.players[me];
   if (k === 'help') return helpHTML();
-  if (k === 'menu') return `<h2>Menü</h2><div class="vlist"><button class="btn" data-act="help">${I('help')} Spielregeln</button><button class="btn" data-act="sound">${I(A.sound ? 'sound' : 'mute')} Geräusche ${A.sound ? 'aus' : 'an'}schalten</button><button class="btn" data-act="music">${I(Music.on ? 'note' : 'nonote')} Musik ${Music.on ? 'aus' : 'an'}schalten</button><label class="volrow">${I('note')} Lautstärke Musik<input type="range" id="musVol" min="0" max="1" step="0.05" value="${Music.vol}" aria-label="Lautstärke der Musik"></label><button class="btn" data-act="sideFromMenu">${I('log')} Verlauf & Chat</button><button class="btn" data-act="intro">▶ Intro ansehen</button></div><h2 style="font-size:20px">Spiel verlassen?</h2><p>${A.mode === 'online' ? 'Du kannst jederzeit über den Code zurückkehren – die Partie wird gespeichert.' : 'Das lokale Spiel geht dabei verloren.'}</p><div class="foot"><button class="btn ghost" data-act="close">Weiterspielen</button><button class="btn primary" data-act="home">Zur Startseite</button></div>`;
+  if (k === 'install') return installHTML();
+  if (k === 'menu') return `<h2>Menü</h2><div class="vlist"><button class="btn" data-act="help">${I('help')} Spielregeln</button><button class="btn" data-act="sound">${I(A.sound ? 'sound' : 'mute')} Geräusche ${A.sound ? 'aus' : 'an'}schalten</button><button class="btn" data-act="music">${I(Music.on ? 'note' : 'nonote')} Musik ${Music.on ? 'aus' : 'an'}schalten</button><label class="volrow">${I('note')} Lautstärke Musik<input type="range" id="musVol" min="0" max="1" step="0.05" value="${Music.vol}" aria-label="Lautstärke der Musik"></label><button class="btn" data-act="sideFromMenu">${I('log')} Verlauf & Chat</button><button class="btn" data-act="intro">▶ Intro ansehen</button>${canInstall() ? `<button class="btn" data-act="install">${I('down')} Als App installieren</button>` : ''}</div><h2 style="font-size:20px">Spiel verlassen?</h2><p>${A.mode === 'online' ? 'Du kannst jederzeit über den Code zurückkehren – die Partie wird gespeichert.' : 'Das lokale Spiel geht dabei verloren.'}</p><div class="foot"><button class="btn ghost" data-act="close">Weiterspielen</button><button class="btn primary" data-act="home">Zur Startseite</button></div>`;
   if (k === 'trade' || k === 'counter') {
     const f = A.form;
     const counter = k === 'counter';
@@ -1167,6 +1194,7 @@ document.addEventListener('click', e => {
     case 'lpColor': case 'lpMove': case 'lpDel': case 'lpAdd': localAction(act, b); break;
     case 'home': closeModal(); stopWatch(); A.S = null; A.mode = null; clearTimeout(A.botTimer); document.body.classList.remove('xmas'); snow(false); try { history.replaceState(null, '', location.pathname); } catch (er) { } renderHome(); if (Net.ready) watchHome(); break;
     case 'intro': A.userModal = null; closeModal(); playIntro(); break;
+    case 'install': installApp(); break;
     case 'help': A.userModal = 'help'; if (A.screen === 'game') renderModal(); else modal(helpHTML()); break;
     case 'close': A.userModal = null; A.form = null; closeModal(); renderModal(); break;
     case 'newOnline': newOnline(); break;
@@ -1344,7 +1372,7 @@ async function animate(ev) {
       else { flyBetween(ev.victim, ev.p, null); await wait(600); }
       break;
     }
-    case 'turn': if (ev.p === A.me && !s.players[ev.p].bot) { banner('Du bist am Zug!'); Snd.turn(); } break;
+    case 'turn': if (ev.p === A.me && !s.players[ev.p].bot) { banner('Du bist am Zug!'); turnSignal(); } break;
     case 'special': if (ev.p !== null) { if (ev.what === 'explorer') banner(`${pname(ev.p)} erhält den Entdecker-Bonus! +2`); toast(`${pTag(ev.p)} erhält ${ev.what === 'road' ? 'die Längste Handelsstrasse' : ev.what === 'explorer' ? 'den Entdecker-Bonus (meiste besiedelte Inseln)' : 'die Grösste Rittermacht'} (+2).`); } break;
     case 'dev': if (ev.p === A.me) toast(`Neue Karte: <b>${DEV_DE[ev.t]}</b>${ev.t === 'vp' ? ' (+1 Punkt, geheim)' : ''}`); else toast(`${pTag(ev.p)} kauft eine Entwicklungskarte.`); break;
     case 'play': toast(`${pTag(ev.p)} spielt <b>${DEV_DE[ev.t]}</b>${ev.t === 'mono' ? ' auf ' + resIcon(ev.res) + ' (+' + ev.n + ')' : ''}.`); break;
@@ -1733,6 +1761,25 @@ function isXmasTime() { const d = new Date(), m = d.getMonth(), t = d.getDate();
 function playIntro() {
   if (!window.Trailer) return;
   Trailer.play({ xmas: isXmasTime(), onStart: () => { try { Music.start(); } catch (e) { } } });
+}
+
+/* ---------- Als App installieren (nur auf der Webseite, nicht in der heruntergeladenen Datei) ---------- */
+let installEvt = null;
+const isApp = () => ['fullscreen', 'standalone', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`).matches && !document.fullscreenElement) || navigator.standalone === true;
+const canInstall = () => webHosted() && !isApp();
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+addEventListener('appinstalled', () => { installEvt = null; toast('Inselreich ist installiert.'); });
+if (webHosted() && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+async function installApp() {
+  if (installEvt) { const ev = installEvt; installEvt = null; ev.prompt(); try { await ev.userChoice; } catch (e) { } A.modalKey = null; renderModal(); return; }
+  A.userModal = 'install'; renderModal();
+}
+function installHTML() {
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const steps = ios ? ['Öffne diese Seite in <b>Safari</b>.', 'Tippe auf das <b>Teilen-Symbol</b> (Quadrat mit Pfeil nach oben).', 'Wähle <b>„Zum Home-Bildschirm“</b> und dann <b>„Hinzufügen“</b>.']
+    : /Android/.test(ua) ? ['Öffne diese Seite in <b>Chrome</b>.', 'Tippe oben rechts auf das <b>Menü ⋮</b>.', 'Wähle <b>„Zum Startbildschirm hinzufügen“</b> oder <b>„App installieren“</b>.']
+      : ['Öffne diese Seite in <b>Chrome</b> oder <b>Edge</b>.', 'Klicke rechts in der Adresszeile auf das <b>Installieren-Symbol</b>.', 'Bestätige mit <b>„Installieren“</b>.'];
+  return `<h2>Als App installieren</h2><ol class="inst">${steps.map(x => `<li>${x}</li>`).join('')}</ol><p class="note">Danach startest du Inselreich über das Symbol auf deinem Startbildschirm. Gegen Computer geht das auch ohne Internet.</p><div class="foot"><button class="btn primary" data-act="close">Verstanden</button></div>`;
 }
 
 /* ---------- Neue Version verfügbar ---------- */

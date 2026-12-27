@@ -15,7 +15,8 @@ async def run(b, scen, w, h):
     await pg.click('text=Lokales Spiel einrichten', force=True); await pg.wait_for_timeout(400)
     await pg.click('[data-act=startLocal]', force=True); await pg.wait_for_timeout(1000)
     sk = pg.locator('text=Überspringen')
-    if await sk.count(): await sk.first.click(force=True)
+    try: await sk.first.click(force=True, timeout=1500)
+    except Exception: pass  # Intro schon vorbei
     await pg.wait_for_timeout(500)
     await pg.evaluate("()=>{const s=G.clone(__A.S);s.players.forEach(p=>p.bot=true);__T.setState(s);window.__pos=[];si=setInterval(()=>{const e=document.querySelector('#pirate');if(!e)return;const v=e.style.transform;if(__pos[__pos.length-1]!==v)__pos.push(v)},16)}")
     last = None; same = 0; t = 0
